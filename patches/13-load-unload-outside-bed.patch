@@ -1,0 +1,49 @@
+LOAD_FILAMENT / UNLOAD_FILAMENT: work outside the bed, like the vendor's buttons
+
+Both extruded over the plate. Now LOAD_FILAMENT purges at X-13 Y80, then cools to 160 C
+with the part fan and wipes the nozzle, like the vendor's EXTRUDE_FILAMENT;
+UNLOAD_FILAMENT works at X-13 Y232 like RETRACT_FILAMENT. The carriage moves X first,
+then Y along the edge, so it never crosses the plate. Needs patch 12.
+
+Files: led_status.cfg
+Apply in ~/printer_data/config:  patch -p1 < 13-load-unload-outside-bed.patch
+
+diff --git a/led_status.cfg b/led_status.cfg
+index 39042a3..2646759 100644
+--- a/led_status.cfg
++++ b/led_status.cfg
+@@ -207,6 +207,11 @@ gcode:
+         _CHANGE_TOOL T={T}
+     {% endif %}
+     ACTIVATE_EXTRUDER EXTRUDER={heater}
++    # Purge where the vendor's EXTRUDE_FILAMENT does, outside the bed: X first along the
++    # current lane, then Y at X-13, so the carriage never crosses the plate diagonally
++    G90
++    G1 X-13 F6000
++    G1 Y80 F6000
+     {% if led %}_TOOL_LED T={T} COLOR=orange{% endif %}
+     M109 S{TEMP} T{T}
+     {% if led %}_TOOL_LED T={T} COLOR=purple{% endif %}
+@@ -216,6 +221,11 @@ gcode:
+     G1 E{extrude_length} F400
+     G90
+     M400
++    # As the vendor's EXTRUDE_FILAMENT: cool to 160 with the part fan, then wipe
++    M106 S255
++    M109 S160 T{T}
++    M106 S0
++    WIPE_NOZZLE
+     {% if led %}_TOOL_LED T={T} COLOR=blue{% endif %}
+     M104 S0 T{T}
+     SET_STEPPER_ENABLE STEPPER={heater} ENABLE=0
+@@ -247,6 +257,10 @@ gcode:
+         _CHANGE_TOOL T={T}
+     {% endif %}
+     ACTIVATE_EXTRUDER EXTRUDER={heater}
++    # Where the vendor's RETRACT_FILAMENT unloads, outside the bed (same path as LOAD_FILAMENT)
++    G90
++    G1 X-13 F6000
++    G1 Y232 F6000
+     {% if led %}_TOOL_LED T={T} COLOR=orange{% endif %}
+     M109 S{TEMP} T{T}
+     {% if led %}_TOOL_LED T={T} COLOR=purple{% endif %}

@@ -1,0 +1,30 @@
+PROBE_CALIBRATE: mount T0 first
+
+The probe's z_offset belongs to T0: the tool Z offsets in saved_variables.cfg are measured
+against it, and Z homing always picks up T0. Run with another tool on the carriage, the
+paper test shifted z_offset by that tool's offset. The vendor wrapper now picks up T0
+first when another tool or none is mounted.
+
+Files: macros.cfg
+Apply in ~/printer_data/config:  patch -p1 < 16-probe-calibrate-t0.patch
+
+diff --git a/macros.cfg b/macros.cfg
+index 7ac0fd5..6dfbfbf 100644
+--- a/macros.cfg
++++ b/macros.cfg
+@@ -452,7 +452,14 @@ gcode:
+     {% else %}
+         G90 
+         G1 Z5 F15000
+-    {% endif %}   
++    {% endif %}
++    # zr-fixes: calibrate with T0 mounted. The probe's z_offset belongs to T0
++    # (the tool Z offsets in saved_variables.cfg are measured against it); with
++    # another tool the paper test would shift it by that tool's offset.
++    {% if printer.save_variables.variables.current_extruder|default(99)|int != 0 %}
++        _CHANGE_TOOL T=0
++        G90
++    {% endif %}
+     G1 X150 Y150 F3000
+     PROBE_CALIBRATE_BASE
+ 

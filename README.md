@@ -141,6 +141,9 @@ same lines:
 | 09 tool swap / spare tool | 03, 07 |
 | 11 LED status colors | 09 (and so 03, 07) |
 | 12 load/unload any tool | 11 |
+| 13 load/unload outside the bed | 12 |
+| 14 PRINT_END once per print | 11 |
+| 15 LEDs follow the filament switches | 11 |
 
 The files in [`config/`](config/) are the vendor files with all patches applied. Use them to
 read the result or to compare with your files. Don't copy `printer.cfg` over yours: this copy
@@ -173,6 +176,10 @@ The rule takes effect at the next boot (or run `sudo chown t13dp /sys/class/gpio
 | 10 | [Preheat the first tool during probing](#10-preheat-the-first-tool-during-probing) | speed | `macros.cfg` |
 | 11 | [Toolhead LED status colors](#11-toolhead-led-status-colors) | feature | `led_status.cfg`, `macros.cfg`, `printer.cfg`, `tool_swap.cfg` |
 | 12 | [Load/unload any tool, any temperature](#12-loadunload-any-tool-any-temperature) | feature | `led_status.cfg` |
+| 13 | [Load/unload outside the bed](#13-loadunload-outside-the-bed) | bug | `led_status.cfg` |
+| 14 | [PRINT_END once per print, callable from the slicer](#14-print_end-once-per-print-callable-from-the-slicer) | bug | `macros.cfg` |
+| 15 | [LEDs follow the filament switches](#15-leds-follow-the-filament-switches) | feature | `led_status.cfg` |
+| 16 | [Z offset calibration with T0](#16-z-offset-calibration-with-t0) | bug | `macros.cfg` |
 
 ### 01 Tool change returns at the slicer's speed
 
@@ -278,7 +285,7 @@ update may remove the module: run the installer again.
 `PRINT_END` and `CANCEL_PRINT` lowered the bed only 10 mm. Now they lower it 50 mm, still capped
 at the bottom endstop (Z 300), which makes it easier to take the print out. The touchscreen
 program sends `PRINT_END` itself after a print (the slicer's end G-code has it commented out),
-so this can only be changed in the macro.
+so this can only be changed in the macro. To call it from the slicer instead, see fix 14.
 
 ### 09 Tool swap during a pause, spare tool on runout
 
@@ -363,6 +370,57 @@ shows no orange then.
   `UNLOAD_FILAMENT T=2 TEMP=250` for PETG.
 - The extruder motor switched off afterwards is the tool's own. The vendor code switched off the
   previously active one.
+
+### 13 Load/unload outside the bed
+
+**Problem.** `LOAD_FILAMENT` and `UNLOAD_FILAMENT` extruded wherever the head stood, usually over
+the plate.
+
+**Fix.** They work where the vendor's `EXTRUDE_FILAMENT` / `RETRACT_FILAMENT` (the touchscreen's
+buttons) do. `LOAD_FILAMENT` purges at X−13 Y80, cools the nozzle to 160 °C with the part fan and
+wipes it. `UNLOAD_FILAMENT` pulls back at X−13 Y232. The head moves in X first, then in Y along the
+edge, so it never crosses the plate.
+
+### 14 PRINT_END once per print, callable from the slicer
+
+**Problem.** The vendor touchscreen program sends `PRINT_END` after each print; the slicer's end
+G-code has it commented out. A print sent without that program (another screen program, a print
+started from Fluidd while the vendor program isn't running) never ran `PRINT_END`. Putting it into
+the slicer's end G-code didn't work either: `PRINT_END` ends with `SDCARD_RESET_FILE`, which
+Klipper refuses from inside the print file ("cannot be run from the sdcard"), so every print
+ended in an error.
+
+**Fix.** `SDCARD_RESET_FILE` runs only outside a print file; at the file's end Klipper closes it
+and reports the print as complete itself. `PRINT_END` runs once per print: a second call (the
+vendor program after the slicer's, or by hand) only reports "already ran". `START_PRINT` clears
+the flag. With the vendor program alone nothing changes.
+
+To call it from the slicer: in OrcaSlicer's printer settings, Machine G-code → Machine end G-code,
+replace `;PRINT_END` with `PRINT_END`. Files sliced before still end without it when the vendor
+program isn't running.
+
+### 15 LEDs follow the filament switches
+
+The vendor touchscreen program sets each tool's LED blue or red at startup and when a filament
+switch changes. Without it (another screen program, or the program stopped), the LEDs stay dark
+after a Klipper start. The vendor's insert and runout events don't help: after a tool change the
+switches of the docked tools are disabled.
+
+`_LED_WATCH` (in `led_status.cfg`) polls the four toolhead filament switches every 2 seconds
+(about 1 ms on the host). At Klipper start it sets every LED; afterwards only the LED of a tool
+whose switch changed. The active tool stays green while printing or paused. A color a macro set
+(orange, purple, red after an unload) stays until that tool's switch changes. With the vendor
+program running, both set the same colors.
+
+### 16 Z offset calibration with T0
+
+**Problem.** The probe's `z_offset` belongs to T0: the tool Z offsets in `saved_variables.cfg` are
+measured against it, and Z homing always picks up T0. `PROBE_CALIBRATE` (the paper test) ran
+with whatever tool was on the carriage, so with T1–T3 mounted it stored `z_offset` shifted by
+that tool's Z offset, and every print after it was off by that much.
+
+**Fix.** The vendor's `PROBE_CALIBRATE` wrapper picks up T0 first when another tool or none is on
+the carriage.
 
 ## Findings that are not fixed here
 
