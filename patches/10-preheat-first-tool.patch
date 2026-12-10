@@ -1,0 +1,29 @@
+START_PRINT: preheat the print's first tool while T0 homes and probes
+
+START_PRINT heated the first tool only after the bed mesh and the tool pickup, so M109
+waited a full heat-up (30-60 s). Now the first tool (through the slot mapping) heats in
+its dock while T0 probes. Not when the first tool is T0 (it probes at 140 C).
+
+Files: macros.cfg
+Apply in ~/printer_data/config:  patch -p1 < 10-preheat-first-tool.patch
+
+diff --git a/macros.cfg b/macros.cfg
+index 8c18073..84eccae 100644
+--- a/macros.cfg
++++ b/macros.cfg
+@@ -39,8 +39,15 @@ gcode:
+     
+     BED_MESH_CLEAR                 # Unloading net beds
+     {% set t = printer.save_variables.variables.box_modify_t0|int %}
++    # zr-fixes: preheat the print's first tool in its dock while T0 homes and probes, so the
++    # pickup after the mesh doesn't wait a full heat-up. Physical tool through the slot
++    # mapping; not when it is T0 itself (T0 probes at 140 C).
++    {% set first_tool = printer.save_variables.variables['box_modify_t%d' % INITIAL_TOOL]|default(INITIAL_TOOL)|int %}
+     SAVE_VARIABLE VARIABLE=box_modify_t0  value=0
+     M140 S{BED}
++    {% if 0 < first_tool < printer.save_variables.variables.thr_number|int %}
++        SET_HEATER_TEMPERATURE HEATER=extruder{first_tool} TARGET={EXTRUDER}
++    {% endif %}
+     M109 S{140} T0
+     G28 
+     M190 S{BED}

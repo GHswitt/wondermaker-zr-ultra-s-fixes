@@ -1,0 +1,108 @@
+LOAD_FILAMENT / UNLOAD_FILAMENT: any tool, any temperature
+
+T defaults to the tool on the carriage (was always T0); a docked tool is picked up for
+the operation and the carriage is restored afterwards. TEMP defaults to the heater's
+current target if it is at least 180 C, else 220 (was always 220). The extruder motor
+switched off afterwards is the tool's own (the vendor code named the previously active
+one). Needs patch 11 (the macros live in led_status.cfg).
+
+Files: led_status.cfg
+Apply in ~/printer_data/config:  patch -p1 < 12-load-unload-any-tool.patch
+
+diff --git a/led_status.cfg b/led_status.cfg
+index 3ef5302..39042a3 100644
+--- a/led_status.cfg
++++ b/led_status.cfg
+@@ -190,17 +190,25 @@ gcode:
+     {% if led %}_TOOL_LED T={T} COLOR=red{% endif %}
+ 
+ [gcode_macro LOAD_FILAMENT]
++description: Load filament into physical tool T (default: the mounted tool; a docked tool is mounted and the carriage restored afterwards) at TEMP (default: the current target if at least 180, else 220)
+ variable_extrude_length:100
+ gcode:
+-    {% set T  = params.T|default(0)|int %}
+-    {% set led = printer.save_variables.variables.current_extruder|int == T %}
+-    {% if T == 0 %}
+-        ACTIVATE_EXTRUDER EXTRUDER=extruder
+-    {% else %}
+-        ACTIVATE_EXTRUDER EXTRUDER=extruder{T}
++    {% set cur = printer.save_variables.variables.current_extruder|default(99)|int %}
++    {% set T = params.T|default(cur)|int %}
++    {% if T < 0 or T > 3 %}
++        {action_raise_error("LOAD_FILAMENT: no tool mounted. Mount a tool or give T=0..3")}
+     {% endif %}
++    {% set heater = 'extruder' if T == 0 else 'extruder%d' % T %}
++    {% set target = printer[heater].target|int %}
++    {% set TEMP = params.TEMP|default(target if target >= 180 else 220)|int %}
++    {% set led = True %}
++    {% if T != cur %}
++        # Physical tool T: _CHANGE_TOOL, not the slot macro T{T} (spare-tool remap)
++        _CHANGE_TOOL T={T}
++    {% endif %}
++    ACTIVATE_EXTRUDER EXTRUDER={heater}
+     {% if led %}_TOOL_LED T={T} COLOR=orange{% endif %}
+-    M109 S220 T{T}
++    M109 S{TEMP} T{T}
+     {% if led %}_TOOL_LED T={T} COLOR=purple{% endif %}
+     M83
+     G92 E0
+@@ -210,21 +218,37 @@ gcode:
+     M400
+     {% if led %}_TOOL_LED T={T} COLOR=blue{% endif %}
+     M104 S0 T{T}
+-    SET_STEPPER_ENABLE STEPPER={printer.toolhead.extruder} ENABLE=0
++    SET_STEPPER_ENABLE STEPPER={heater} ENABLE=0
++    {% if T != cur %}
++        # Restore the carriage: the tool mounted before, or none
++        {% if 0 <= cur <= 3 %}
++            _CHANGE_TOOL T={cur}
++        {% else %}
++            PARK_CURRENT_TOOL
++        {% endif %}
++    {% endif %}
+ 
+ [gcode_macro UNLOAD_FILAMENT]
++description: Unload filament from physical tool T (default: the mounted tool; a docked tool is mounted and the carriage restored afterwards) at TEMP (default: the current target if at least 180, else 220)
+ variable_extrude_length:2
+ variable_retract_length:45
+ gcode:
+-    {% set T = params.T|default(0)|int %}
+-    {% set led = printer.save_variables.variables.current_extruder|int == T %}
+-    {% if T == 0 %}
+-        ACTIVATE_EXTRUDER EXTRUDER=extruder
+-    {% else %}
+-        ACTIVATE_EXTRUDER EXTRUDER=extruder{T}
++    {% set cur = printer.save_variables.variables.current_extruder|default(99)|int %}
++    {% set T = params.T|default(cur)|int %}
++    {% if T < 0 or T > 3 %}
++        {action_raise_error("UNLOAD_FILAMENT: no tool mounted. Mount a tool or give T=0..3")}
++    {% endif %}
++    {% set heater = 'extruder' if T == 0 else 'extruder%d' % T %}
++    {% set target = printer[heater].target|int %}
++    {% set TEMP = params.TEMP|default(target if target >= 180 else 220)|int %}
++    {% set led = True %}
++    {% if T != cur %}
++        # Physical tool T: _CHANGE_TOOL, not the slot macro T{T} (spare-tool remap)
++        _CHANGE_TOOL T={T}
+     {% endif %}
++    ACTIVATE_EXTRUDER EXTRUDER={heater}
+     {% if led %}_TOOL_LED T={T} COLOR=orange{% endif %}
+-    M109 S220 T{T}
++    M109 S{TEMP} T{T}
+     {% if led %}_TOOL_LED T={T} COLOR=purple{% endif %}
+     M83
+     G92 E0
+@@ -235,4 +259,12 @@ gcode:
+     M400
+     {% if led %}_TOOL_LED T={T} COLOR=red{% endif %}
+     M104 S0 T{T}
+-    SET_STEPPER_ENABLE STEPPER={printer.toolhead.extruder} ENABLE=0
++    SET_STEPPER_ENABLE STEPPER={heater} ENABLE=0
++    {% if T != cur %}
++        # Restore the carriage: the tool mounted before, or none
++        {% if 0 <= cur <= 3 %}
++            _CHANGE_TOOL T={cur}
++        {% else %}
++            PARK_CURRENT_TOOL
++        {% endif %}
++    {% endif %}

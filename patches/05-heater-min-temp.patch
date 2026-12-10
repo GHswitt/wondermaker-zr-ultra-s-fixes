@@ -1,0 +1,64 @@
+Heaters: min_temp 0 instead of -100 on the four hotends and the bed
+
+An open thermistor reads about -99.6 C, which min_temp -100 accepts. Only verify_heater
+caught it, after up to 30 s at full power on a cold start. With min_temp 0 Klipper shuts
+down at once. Side effect: Klipper won't start in a room below 0 C. The chamber keeps its
+vendor min_temp of -20, which already catches an open sensor.
+
+Files: printer.cfg
+Apply in ~/printer_data/config:  patch -p1 < 05-heater-min-temp.patch
+
+diff --git a/printer.cfg b/printer.cfg
+index a59ba9a..57712e8 100644
+--- a/printer.cfg
++++ b/printer.cfg
+@@ -115,7 +115,8 @@ pwm_cycle_time:0.1
+ #pid_Kp: 25.788
+ #pid_Ki: 7.814
+ #pid_Kd: 21.275
+-min_temp: -100.0
++# zr-fixes: was -100, which hid an open thermistor (reads about -99.6)
++min_temp: 0
+ max_temp: 320.0
+ smooth_time: 1.0
+ min_extrude_temp: 175                 # Minimum extrusion temperature
+@@ -147,7 +148,8 @@ pwm_cycle_time:0.1
+ #pid_Kp: 28.190
+ #pid_Ki: 11.055
+ #pid_Kd: 17.971
+-min_temp: -100.0
++# zr-fixes: was -100, which hid an open thermistor (reads about -99.6)
++min_temp: 0
+ max_temp: 320.0
+ smooth_time: 1.0
+ min_extrude_temp: 175                 # Minimum extrusion temperature
+@@ -180,7 +182,8 @@ pwm_cycle_time:0.1
+ #pid_Kp: 36.265
+ #pid_Ki: 12.088
+ #pid_Kd: 27.199
+-min_temp: -100.0
++# zr-fixes: was -100, which hid an open thermistor (reads about -99.6)
++min_temp: 0
+ max_temp: 320.0
+ smooth_time: 1.0
+ min_extrude_temp: 175                 # Minimum extrusion temperature
+@@ -212,7 +215,8 @@ pwm_cycle_time:0.1
+ #pid_Kp: 25.406
+ #pid_Ki: 11.291
+ #pid_Kd: 14.291
+-min_temp: -100.0
++# zr-fixes: was -100, which hid an open thermistor (reads about -99.6)
++min_temp: 0
+ max_temp: 320.0
+ smooth_time: 1.0
+ min_extrude_temp: 175                # Minimum extrusion temperature
+@@ -261,7 +265,8 @@ control: pid
+ pid_Kp: 71.918
+ pid_Ki: 0.683
+ pid_Kd: 1893.231
+-min_temp: -100
++# zr-fixes: was -100, which hid an open thermistor (reads about -99.6)
++min_temp: 0
+ max_temp: 120
+ pwm_cycle_time:0.1
+ 

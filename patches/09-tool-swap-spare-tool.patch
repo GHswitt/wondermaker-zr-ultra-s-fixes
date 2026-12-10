@@ -1,0 +1,455 @@
+Continue a print with another tool: tool swap during a pause, spare tool on runout
+
+RESUME used to reheat each tool to its own pause-time target, so a tool picked up by hand
+during the pause stayed cold and the resume failed with "Extrude below minimum temp". Now
+PAUSE records the printing tool and position; if another tool is on the carriage at
+RESUME, the print goes on with it (slot mapping, temperature and pressure advance taken
+over, 30 mm purge, its own offsets).
+tool_swap.cfg adds SET_SPARE_TOOL T=<tool> SPARE=<tool> (per print, used once): on a runout
+of T (hub or toolhead sensor) the print switches to the spare without pausing. Without a
+spare it pauses as before. Needs patches 03 and 07 (context).
+
+Files: macros.cfg printer.cfg tool_swap.cfg
+Apply in ~/printer_data/config:  patch -p1 < 09-tool-swap-spare-tool.patch
+
+diff --git a/macros.cfg b/macros.cfg
+index f31157c..8c18073 100644
+--- a/macros.cfg
++++ b/macros.cfg
+@@ -126,6 +126,13 @@ gcode:
+     SAVE_VARIABLE VARIABLE=box_modify_t1 VALUE=1
+     SAVE_VARIABLE VARIABLE=box_modify_t2 VALUE=2
+     SAVE_VARIABLE VARIABLE=box_modify_t3 VALUE=3
++    # zr-fixes: a tool swap during the print also changed the mapping RESUME restores
++    {% for i in range(4) %}
++        SAVE_VARIABLE VARIABLE=box_modify_t{i}_backup VALUE={i}
++    {% endfor %}
++    {% if 'gcode_macro _SPARE_TOOL_CLEAR' in printer %}
++        _SPARE_TOOL_CLEAR
++    {% endif %}
+     
+ 
+ [gcode_macro E_axis_move]
+@@ -186,8 +193,17 @@ gcode:
+         SET_GCODE_VARIABLE MACRO=RESUME VARIABLE=airfan VALUE={printer["fan_generic air_fan"].speed*255}
+     {% endif %}
+ 
+-    SET_GCODE_VARIABLE MACRO=RESUME VARIABLE=zhop VALUE={z}                             
+-    SAVE_GCODE_STATE NAME=PAUSE                                                                  
++    SET_GCODE_VARIABLE MACRO=RESUME VARIABLE=zhop VALUE={z}
++    # zr-fixes: remember the printing tool and the print position, so RESUME can go on with
++    # another tool. current_extruder_backup is the tool the last Tn wanted (also after a
++    # failed change).
++    {% set pos = printer.gcode_move.gcode_position %}
++    SET_GCODE_VARIABLE MACRO=RESUME VARIABLE=pause_tool VALUE={printer.save_variables.variables.current_extruder_backup|default(-1)|int}
++    SET_GCODE_VARIABLE MACRO=RESUME VARIABLE=return_x VALUE={pos.x}
++    SET_GCODE_VARIABLE MACRO=RESUME VARIABLE=return_y VALUE={pos.y}
++    SET_GCODE_VARIABLE MACRO=RESUME VARIABLE=return_z VALUE={pos.z}
++    SET_GCODE_VARIABLE MACRO=RESUME VARIABLE=force_return VALUE=0
++    SAVE_GCODE_STATE NAME=PAUSE
+     M25                                                                              
+     {% if (printer.gcode_move.position.z + z) < printer.toolhead.axis_maximum.z %}       
+         E_axis_move L=-{e} S={2100}
+@@ -229,54 +245,80 @@ variable_etemp: 0
+ variable_fan:0.0
+ variable_afan: 0.0
+ variable_airfan: 0.0
++# zr-fixes: set by PAUSE, and by _SPARE_SWAP_FINISH (tool_swap.cfg) after a failed spare switch
++variable_pause_tool: -1
++variable_return_x: 0.0
++variable_return_y: 0.0
++variable_return_z: 0.0
++variable_force_return: 0
+ gcode:
+     {% set thr_number = printer.save_variables.variables.thr_number|int %}
+-    M118 resume_temperature0 = {resume_temperature0}
+-    M118 resume_temperature1 = {resume_temperature1}
+-    M118 resume_temperature2 = {resume_temperature2}
+-    M118 resume_temperature3 = {resume_temperature3}
+-    {% if printer['heater_bed'].target < resume_bed %} 
+-        M190 S{resume_bed} 
++    {% set vars = printer.save_variables.variables %}
++    {% set now_tool = vars.current_extruder|int %}
++    # zr-fixes: tool swapped during the pause. If the carriage holds another tool than the one
++    # printing when paused, the print goes on with it: every slot mapped to the old tool
++    # moves to the new one, which also takes over its temperature and pressure advance.
++    # The vendor version reheated each tool to its own pause-time target (0 for an idle
++    # tool) and returned with the old tool's offsets.
++    {% set swapped = 0 <= pause_tool < thr_number and 0 <= now_tool < thr_number and now_tool != pause_tool %}
++    {% set ns = namespace(map=[], temps=[]) %}
++    {% for i in range(4) %}
++        {% set v = vars['box_modify_t%d_backup' % i]|int %}
++        {% set ns.map = ns.map + [now_tool if (swapped and v == pause_tool) else v] %}
++    {% endfor %}
++    {% set stored = [resume_temperature0, resume_temperature1, resume_temperature2, resume_temperature3] %}
++    {% for i in range(4) %}
++        {% if swapped and i == now_tool %}
++            {% set ns.temps = ns.temps + [[stored[i], stored[pause_tool]]|max] %}
++        {% elif i in ns.map or i == now_tool %}
++            {% set ns.temps = ns.temps + [stored[i]] %}
++        {% else %}
++            {% set ns.temps = ns.temps + [0] %}
++        {% endif %}
++    {% endfor %}
++    {% if not (0 <= now_tool < thr_number) %}
++        { action_raise_error("RESUME: no tool on the carriage, pick one up first") }
+     {% endif %}
+-
+-    {% if thr_number == 1 %}
+-        M104 S{resume_temperature0} T0
+-        M109 S{resume_temperature0} T0
+-    {% elif thr_number == 2 %}
+-        M104 S{resume_temperature0} T0
+-        M104 S{resume_temperature1} T1
+-        M109 S{resume_temperature0} T0
+-        M109 S{resume_temperature1} T1
+-    {% elif thr_number == 3 %}
+-        M104 S{resume_temperature0} T0
+-        M104 S{resume_temperature1} T1
+-        M104 S{resume_temperature2} T2
+-        M109 S{resume_temperature0} T0
+-        M109 S{resume_temperature1} T1
+-        M109 S{resume_temperature2} T2
+-    {% elif thr_number == 4 %}
+-        M104 S{resume_temperature0} T0
+-        M104 S{resume_temperature1} T1
+-        M104 S{resume_temperature2} T2
+-        M104 S{resume_temperature3} T3
+-        M109 S{resume_temperature0} T0
+-        M109 S{resume_temperature1} T1
+-        M109 S{resume_temperature2} T2
+-        M109 S{resume_temperature3} T3
++    {% if ns.temps[now_tool] < printer.configfile.settings.extruder.min_extrude_temp %}
++        { action_raise_error("RESUME: T%d would resume at %d C, below min_extrude_temp" % (now_tool, ns.temps[now_tool])) }
++    {% endif %}
++    {% if swapped %}
++        RESPOND MSG="Resuming with T{now_tool} in place of T{pause_tool}"
++    {% endif %}
++    M118 resume temperatures T0-T3 = {ns.temps}
++    {% if printer['heater_bed'].target < resume_bed %}
++        M190 S{resume_bed}
+     {% endif %}
+ 
++    # T{i} is the physical tool here: PAUSE reset the mapping to identity.
++    {% for i in range(thr_number) %}
++        M104 S{ns.temps[i]} T{i}
++    {% endfor %}
++    {% for i in range(thr_number) %}
++        M109 S{ns.temps[i]} T{i}
++    {% endfor %}
++
+     # 恢复温度后再恢复映射
+-    {% set value0 = printer.save_variables.variables.box_modify_t0_backup %}
+-    {% set value1 = printer.save_variables.variables.box_modify_t1_backup %}
+-    {% set value2 = printer.save_variables.variables.box_modify_t2_backup %}
+-    {% set value3 = printer.save_variables.variables.box_modify_t3_backup %}
+-    SAVE_VARIABLE VARIABLE=box_modify_t0 VALUE={value0}
+-    SAVE_VARIABLE VARIABLE=box_modify_t1 VALUE={value1}
+-    SAVE_VARIABLE VARIABLE=box_modify_t2 VALUE={value2}
+-    SAVE_VARIABLE VARIABLE=box_modify_t3 VALUE={value3}
++    {% for i in range(4) %}
++        SAVE_VARIABLE VARIABLE=box_modify_t{i} VALUE={ns.map[i]}
++        {% if swapped %}
++            SAVE_VARIABLE VARIABLE=box_modify_t{i}_backup VALUE={ns.map[i]}
++        {% endif %}
++    {% endfor %}
+ 
+     {% set e = params.E|default(2.5)|int %}
+     SET_IDLE_TIMEOUT TIMEOUT={printer.configfile.settings.idle_timeout.timeout}
++    {% if swapped %}
++        {% set ho = 'extruder' if pause_tool == 0 else 'extruder%d' % pause_tool %}
++        {% set hn = 'extruder' if now_tool == 0 else 'extruder%d' % now_tool %}
++        SET_PRESSURE_ADVANCE EXTRUDER={hn} ADVANCE={printer[ho].pressure_advance} SMOOTH_TIME={printer[ho].smooth_time}
++        # Prime the new tool where the vendor purges on Load
++        G90
++        G1 X-13 Y80 F6000
++        M83
++        G1 E30 F300
++        M400
++    {% endif %}
+     E_axis_move L=-{e} S=900
+     # RESTORE_GCODE_STATE NAME=PAUSEPARK MOVE=1 MOVE_SPEED=100
+ 
+@@ -286,7 +328,19 @@ gcode:
+     M106 S{fan}
+     M106 P2 S{afan}
+     M106 P3 S{airfan}
+-    RESTORE_GCODE_STATE NAME=PAUSE MOVE=1 MOVE_SPEED=60
++    {% if swapped or force_return == 1 %}
++        # Pause-time modes, speed and E position, but the current tool's offsets, then the
++        # same move as below to the saved print position.
++        RESTORE_GCODE_STATE NAME=PAUSE
++        _OFFSET_SET
++        SAVE_GCODE_STATE NAME=RESUME_RETURN
++        G90
++        G1 X{return_x} Y{return_y} Z{return_z} F3600
++        RESTORE_GCODE_STATE NAME=RESUME_RETURN
++    {% else %}
++        RESTORE_GCODE_STATE NAME=PAUSE MOVE=1 MOVE_SPEED=60
++    {% endif %}
++    SET_GCODE_VARIABLE MACRO=RESUME VARIABLE=force_return VALUE=0
+     # zr-fixes: undo the retract above at the print position (RESTORE_GCODE_STATE
+     # restores only the E coordinate, not the filament). The extra state keeps the
+     # slicer's E position and extrude mode unchanged.
+@@ -349,6 +403,13 @@ gcode:
+     SAVE_VARIABLE VARIABLE=box_modify_t1 VALUE=1
+     SAVE_VARIABLE VARIABLE=box_modify_t2 VALUE=2
+     SAVE_VARIABLE VARIABLE=box_modify_t3 VALUE=3
++    # zr-fixes: a tool swap during the print also changed the mapping RESUME restores
++    {% for i in range(4) %}
++        SAVE_VARIABLE VARIABLE=box_modify_t{i}_backup VALUE={i}
++    {% endfor %}
++    {% if 'gcode_macro _SPARE_TOOL_CLEAR' in printer %}
++        _SPARE_TOOL_CLEAR
++    {% endif %}
+     SET_GCODE_VARIABLE MACRO=START_PRINT VARIABLE=print_body_ready VALUE=False
+     SDCARD_RESET_FILE
+ 
+diff --git a/printer.cfg b/printer.cfg
+index 67172c4..1c6186c 100644
+--- a/printer.cfg
++++ b/printer.cfg
+@@ -17,6 +17,7 @@
+ [include test_macro.cfg]
+ [include zru-s.cfg]
+ [include case_light.cfg]  # zr-fixes: CASE_LIGHT_ON/OFF/TOGGLE
++[include tool_swap.cfg]   # zr-fixes: spare tool on runout (overrides hub.cfg / extruderN.cfg sections)
+ 
+ 
+ [probe]               
+diff --git a/tool_swap.cfg b/tool_swap.cfg
+new file mode 100644
+index 0000000..d747636
+--- /dev/null
++++ b/tool_swap.cfg
+@@ -0,0 +1,230 @@
++# zr-fixes (not a vendor file): automatic switch to a spare tool on runout.
++#
++# Included last in printer.cfg: it overrides sections of vendor files (hub.cfg: path_N,
++# extruderN.cfg: delayed_pauseN). Belongs with the zr-fixes changes to PAUSE, RESUME, PRINT_END
++# and CANCEL_PRINT in macros.cfg (those also handle a tool swapped by hand during a pause).
++#
++# Tool numbers here are physical tools. The slicer's Tn are slots; the vendor's
++# box_modify_tN maps slot N to a physical tool (identity unless remapped), and
++# box_modify_tN_backup is the mapping RESUME restores after a pause.
++#
++# Use (Fluidd console or macro panel), during or before a print:
++#   SET_SPARE_TOOL T=0 SPARE=1    T1 holds the same filament as T0
++#   SET_SPARE_TOOL T=0 SPARE=-1   clear
++#   SET_SPARE_TOOL                list
++# A spare is used once and is cleared at print end, cancel and Klipper start.
++
++[gcode_macro SET_SPARE_TOOL]
++description: Spare tool for a runout in this print, e.g. T=0 SPARE=1 (SPARE=-1 clears)
++gcode:
++    {% set thr = printer.save_variables.variables.thr_number|int %}
++    {% if params.T is defined %}
++        {% set t = params.T|int %}
++        {% set s = params.SPARE|default(-1)|int %}
++        {% if t < 0 or t >= thr %}
++            { action_raise_error("SET_SPARE_TOOL: T must be 0..%d" % (thr - 1)) }
++        {% endif %}
++        {% if s != -1 and (s < 0 or s >= thr or s == t) %}
++            { action_raise_error("SET_SPARE_TOOL: SPARE must be another tool 0..%d, or -1 to clear" % (thr - 1)) }
++        {% endif %}
++        SAVE_VARIABLE VARIABLE=spare_t{t} VALUE={s}
++    {% endif %}
++    _SPARE_TOOL_LIST
++
++[gcode_macro _SPARE_TOOL_LIST]
++gcode:
++    {% set vars = printer.save_variables.variables %}
++    {% set ns = namespace(lines=[]) %}
++    {% for t in range(vars.thr_number|int) %}
++        {% set s = vars['spare_t%d' % t]|default(-1)|int %}
++        {% if s >= 0 %}
++            {% set ns.lines = ns.lines + ["T%d -> T%d" % (t, s)] %}
++        {% endif %}
++    {% endfor %}
++    {% if ns.lines %}
++        { action_respond_info("Spare tools: " ~ ns.lines|join(", ")) }
++    {% else %}
++        { action_respond_info("No spare tools set: a runout pauses the print") }
++    {% endif %}
++
++# Called by PRINT_END and CANCEL_PRINT (macros.cfg)
++[gcode_macro _SPARE_TOOL_CLEAR]
++gcode:
++    {% set vars = printer.save_variables.variables %}
++    {% for t in range(4) %}
++        {% if vars['spare_t%d' % t]|default(-1)|int != -1 %}
++            SAVE_VARIABLE VARIABLE=spare_t{t} VALUE=-1
++        {% endif %}
++    {% endfor %}
++
++[delayed_gcode _SPARE_TOOL_INIT]
++initial_duration: 2
++gcode:
++    _SPARE_TOOL_CLEAR
++
++# --- Sensor hooks -------------------------------------------------------------------
++# Hub tension sensors: the vendor pauses at once (pause_on_runout: True). Same timing
++# here, but through _SPARE_RUNOUT, which switches to the spare if one is set.
++[filament_switch_sensor path_0]
++pause_on_runout: False
++runout_gcode:
++    _SPARE_RUNOUT T=0
++
++[filament_switch_sensor path_1]
++pause_on_runout: False
++runout_gcode:
++    _SPARE_RUNOUT T=1
++
++[filament_switch_sensor path_2]
++pause_on_runout: False
++runout_gcode:
++    _SPARE_RUNOUT T=2
++
++[filament_switch_sensor path_3]
++pause_on_runout: False
++runout_gcode:
++    _SPARE_RUNOUT T=3
++
++# Toolhead runout sensors: the vendor's runout_gcode still starts this 2.5 s timer;
++# it used to run PAUSE.
++[delayed_gcode delayed_pause0]
++gcode:
++    _SPARE_RUNOUT T=0
++
++[delayed_gcode delayed_pause1]
++gcode:
++    _SPARE_RUNOUT T=1
++
++[delayed_gcode delayed_pause2]
++gcode:
++    _SPARE_RUNOUT T=2
++
++[delayed_gcode delayed_pause3]
++gcode:
++    _SPARE_RUNOUT T=3
++
++# --- Runout handling ----------------------------------------------------------------
++[gcode_macro _SPARE_RUNOUT]
++gcode:
++    {% set p = params.T|int %}
++    {% set vars = printer.save_variables.variables %}
++    {% set thr = vars.thr_number|int %}
++    {% set cur = vars.current_extruder|int %}
++    {% set s = vars['spare_t%d' % p]|default(-1)|int %}
++    {% set ns = namespace(used=False) %}
++    {% for i in range(4) %}
++        {% if vars['box_modify_t%d' % i]|int == p %}
++            {% set ns.used = True %}
++        {% endif %}
++    {% endfor %}
++    {% if printer.print_stats.state != "printing" %}
++        # Already paused (or ended) since the sensor fired: a second PAUSE would save the
++        # park position as the resume point.
++        RESPOND MSG="T{p}: runout ignored, not printing"
++    {% elif p != cur and not ns.used %}
++        # A tool this print no longer uses (e.g. the empty one after a switch to its spare):
++        # its filament may be pulled out during the print.
++        RESPOND MSG="T{p}: sensor ignored, tool no longer used by this print"
++    {% elif s < 0 or s >= thr or s == p %}
++        RESPOND MSG="T{p}: filament runout, pausing"
++        PAUSE
++    {% elif not (printer['filament_switch_sensor filament%d' % s].filament_detected
++                 and printer['filament_switch_sensor path_%d' % s].filament_detected) %}
++        RESPOND TYPE=error MSG="T{p} ran out, but spare T{s} has no filament: pausing"
++        PAUSE
++    {% else %}
++        RESPOND MSG="T{p} ran out: switching to spare T{s}"
++        SAVE_VARIABLE VARIABLE=spare_t{p} VALUE=-1
++        # Every slot that printed with T{p} prints with T{s} from now on (also after a pause).
++        {% for i in range(4) %}
++            {% if vars['box_modify_t%d' % i]|int == p %}
++                SAVE_VARIABLE VARIABLE=box_modify_t{i} VALUE={s}
++            {% endif %}
++            {% if vars['box_modify_t%d_backup' % i]|int == p %}
++                SAVE_VARIABLE VARIABLE=box_modify_t{i}_backup VALUE={s}
++            {% endif %}
++        {% endfor %}
++        {% set hp = 'extruder' if p == 0 else 'extruder%d' % p %}
++        {% set hs = 'extruder' if s == 0 else 'extruder%d' % s %}
++        {% if cur == p %}
++            _SPARE_SWAP FROM={p} TO={s}
++        {% else %}
++            # The empty tool is docked: the next Tn of its slots fetches the spare.
++            SET_HEATER_TEMPERATURE HEATER={hs} TARGET={[printer[hp].target, printer[hs].target]|max}
++            SET_HEATER_TEMPERATURE HEATER={hp} TARGET=0
++        {% endif %}
++    {% endif %}
++
++# Switch the active tool FROM (out of filament) to TO in the middle of a print: dock FROM,
++# fetch TO, prime and wipe it, and go back to where the print stopped.
++[gcode_macro _SPARE_SWAP]
++gcode:
++    {% set p = params.FROM|int %}
++    {% set s = params.TO|int %}
++    {% set hp = 'extruder' if p == 0 else 'extruder%d' % p %}
++    {% set hs = 'extruder' if s == 0 else 'extruder%d' % s %}
++    {% set pos = printer.gcode_move.gcode_position %}
++    {% set z_max = printer.configfile.settings.stepper_z.position_endstop|float %}
++    # Start heating the spare now; it heats while FROM is docked.
++    SET_HEATER_TEMPERATURE HEATER={hs} TARGET={[printer[hp].target, printer[hs].target]|max}
++    SAVE_GCODE_STATE NAME=SPARE_SWAP
++    # Retract and lift off the print (the tool change itself raises and lowers 2 mm more).
++    M83
++    G1 E-2 F2100
++    {% if printer.toolhead.position.z + 4 < z_max %}
++        G91
++        G1 Z2 F900
++        G90
++    {% endif %}
++    # Normal tool change, but without returning to the print: the spare is primed first.
++    SET_GCODE_VARIABLE MACRO=_CHANGE_TOOL VARIABLE=save_position VALUE=0
++    _CHANGE_TOOL T={s}
++    _SPARE_SWAP_FINISH FROM={p} TO={s} X={pos.x} Y={pos.y} Z={pos.z} PA={printer[hp].pressure_advance} SMOOTH={printer[hp].smooth_time}
++
++# Separate macro so the outcome of the tool change is read after it ran.
++[gcode_macro _SPARE_SWAP_FINISH]
++variable_purge_length: 30
++gcode:
++    {% set p = params.FROM|int %}
++    {% set s = params.TO|int %}
++    {% set hp = 'extruder' if p == 0 else 'extruder%d' % p %}
++    {% set hs = 'extruder' if s == 0 else 'extruder%d' % s %}
++    {% set x = params.X|float %}
++    {% set y = params.Y|float %}
++    {% set z = params.Z|float %}
++    {% if printer.print_stats.state == "printing" and printer.save_variables.variables.current_extruder|int == s %}
++        SET_HEATER_TEMPERATURE HEATER={hp} TARGET=0
++        # The slicer sets pressure advance only after its own Tn; take FROM's value.
++        SET_PRESSURE_ADVANCE EXTRUDER={hs} ADVANCE={params.PA} SMOOTH_TIME={params.SMOOTH}
++        # Prime where the vendor purges on Load (along the Y270 lane, then outside the bed).
++        G90
++        G1 X-13 F12000
++        G1 Y80 F12000
++        M83
++        G1 E{purge_length} F300
++        G1 E-2 F2100
++        M400
++        WIPE_NOZZLE
++        # Back to the print: the slicer's modes, speed and E position, with TO's offsets.
++        RESTORE_GCODE_STATE NAME=SPARE_SWAP
++        _OFFSET_SET
++        SAVE_GCODE_STATE NAME=SPARE_BACK
++        G90
++        G1 X{x} Y{y} F12000
++        G1 Z{z} F900
++        M83
++        G1 E2 F2100
++        RESTORE_GCODE_STATE NAME=SPARE_BACK
++        RESPOND MSG="Printing on with T{s} in place of T{p}"
++    {% else %}
++        {% if printer.print_stats.state == "printing" %}
++            PAUSE
++        {% endif %}
++        # The change failed and the print is paused (the vendor parks at X150 Y1 and pauses
++        # there). Make RESUME go back to where the print stopped, not to the park position.
++        SET_GCODE_VARIABLE MACRO=RESUME VARIABLE=return_x VALUE={x}
++        SET_GCODE_VARIABLE MACRO=RESUME VARIABLE=return_y VALUE={y}
++        SET_GCODE_VARIABLE MACRO=RESUME VARIABLE=return_z VALUE={z}
++        SET_GCODE_VARIABLE MACRO=RESUME VARIABLE=force_return VALUE=1
++        RESPOND TYPE=error MSG="Switch from T{p} to spare T{s} failed: print paused. Put T{s} on the carriage, then resume."
++    {% endif %}

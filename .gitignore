@@ -1,0 +1,4 @@
+# Printer backups (backup-zr.sh) and installer work files (install.sh)
+backups/
+work/
+__pycache__/

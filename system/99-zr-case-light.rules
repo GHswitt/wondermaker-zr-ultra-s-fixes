@@ -1,0 +1,3 @@
+# zr-fixes rule (not from the vendor): when the touchscreen client exports GPIO76
+# (case light), let Klipper's user t13dp switch it (zr_case_light.py).
+SUBSYSTEM=="gpio", KERNEL=="gpio76", ACTION=="add", RUN+="/bin/chown t13dp /sys/class/gpio/gpio76/direction /sys/class/gpio/gpio76/value"

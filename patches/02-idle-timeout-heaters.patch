@@ -1,0 +1,33 @@
+Idle timeout: switch off the bed and the chamber heater too, unless a print is paused
+
+The vendor's [idle_timeout] switched off only the four hotends, so a bed or chamber heated
+outside a print (manual preheat, aborted start) stayed on indefinitely. While a print is
+paused both stay on (the print stays stuck to the bed); RESUME reheats the bed.
+
+Files: printer.cfg
+Apply in ~/printer_data/config:  patch -p1 < 02-idle-timeout-heaters.patch
+
+diff --git a/printer.cfg b/printer.cfg
+index e42e66a..24d22a1 100644
+--- a/printer.cfg
++++ b/printer.cfg
+@@ -432,11 +432,18 @@ recover_velocity: 50.0
+ [idle_timeout]
+ timeout: 600
+ gcode:
+-    M118 Idle timeout, all heaters off
+     {% set thr_number = printer.save_variables.variables.thr_number|int %}
+     {% for i in range(thr_number) %}
+         M104 T{i} S0
+     {% endfor %}
++    # zr-fixes: bed and chamber off too, except while a print is paused
++    {% if printer.print_stats.state != "paused" %}
++        M140 S0
++        SET_HEATER_TEMPERATURE HEATER=chamber TARGET=0
++        M118 Idle timeout, all heaters off
++    {% else %}
++        M118 Idle timeout, hotends off (paused: bed and chamber stay on)
++    {% endif %}
+ 
+ 
+ [force_move]

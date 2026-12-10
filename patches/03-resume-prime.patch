@@ -1,0 +1,30 @@
+RESUME: push the retracted filament back at the print position
+
+RESUME retracts 2 mm before its wipe but never pushes the filament back
+(RESTORE_GCODE_STATE restores the E coordinate, not the filament), so every resumed print
+started 2 mm of filament short (roughly 60 mm of missing line). The prime runs inside its
+own SAVE/RESTORE_GCODE_STATE, so the slicer's E position and extrude mode stay unchanged.
+
+Files: macros.cfg
+Apply in ~/printer_data/config:  patch -p1 < 03-resume-prime.patch
+
+diff --git a/macros.cfg b/macros.cfg
+index 9a0fb43..220b6fd 100644
+--- a/macros.cfg
++++ b/macros.cfg
+@@ -285,7 +285,14 @@ gcode:
+     M106 S{fan}
+     M106 P2 S{afan}
+     M106 P3 S{airfan}
+-    RESTORE_GCODE_STATE NAME=PAUSE MOVE=1 MOVE_SPEED=60 
++    RESTORE_GCODE_STATE NAME=PAUSE MOVE=1 MOVE_SPEED=60
++    # zr-fixes: undo the retract above at the print position (RESTORE_GCODE_STATE
++    # restores only the E coordinate, not the filament). The extra state keeps the
++    # slicer's E position and extrude mode unchanged.
++    SAVE_GCODE_STATE NAME=RESUME_PRIME
++    M83
++    G1 E{e} F900
++    RESTORE_GCODE_STATE NAME=RESUME_PRIME
+     M24
+ 
+ 

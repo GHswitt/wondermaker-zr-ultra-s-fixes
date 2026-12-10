@@ -1,0 +1,35 @@
+PRINT_END and CANCEL_PRINT: lower the bed 50 mm instead of 10
+
+Easier to take the print out. Still capped at the bottom endstop (Z 300).
+
+Files: macros.cfg
+Apply in ~/printer_data/config:  patch -p1 < 08-print-end-lower-bed.patch
+
+diff --git a/macros.cfg b/macros.cfg
+index 220b6fd..f31157c 100644
+--- a/macros.cfg
++++ b/macros.cfg
+@@ -100,8 +100,9 @@ gcode:
+         {% set z_max = printer.configfile.settings.stepper_z.position_endstop|int %}
+         {% set current_z = printer.gcode_move.position.z|int %}
+         G90
+-        {% if (current_z+10) < z_max %}
+-            G1 Z{current_z+10} F6000
++        # zr-fixes: lower the bed 50 mm (was 10), capped at the bottom endstop
++        {% if (current_z+50) < z_max %}
++            G1 Z{current_z+50} F6000
+         {% else %}
+             G1 Z{z_max} F6000
+         {% endif %}
+@@ -327,8 +328,9 @@ gcode:
+         {% set z_max = printer.configfile.settings.stepper_z.position_endstop|int %}
+         {% set current_z = printer.gcode_move.position.z|int %}
+         G90
+-        {% if (current_z+10) < z_max %}
+-            G1 Z{current_z+10} F6000
++        # zr-fixes: lower the bed 50 mm (was 10), capped at the bottom endstop
++        {% if (current_z+50) < z_max %}
++            G1 Z{current_z+50} F6000
+         {% else %}
+             G1 Z{z_max} F6000
+         {% endif %}

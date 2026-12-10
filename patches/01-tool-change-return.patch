@@ -1,0 +1,80 @@
+Tool change: return to the print position at the slicer's speed
+
+In the vendor's _CHANGING_TOOL the variables printer_state and save_position are never
+defined, so the SAVE_GCODE_STATE / RESTORE_GCODE_STATE pair around a tool change never
+runs. The slicer's first move after every Tn then inherits _descend_z's F800 (13 mm/s):
+about 44 minutes on a print with 413 tool changes. This defines both variables and adds
+_CHANGE_TOOL_RETURN, which restores the saved state once per change (also after the
+vendor's retry) and only after a successful lock.
+
+Files: change_macros.cfg
+Apply in ~/printer_data/config:  patch -p1 < 01-tool-change-return.patch
+
+diff --git a/change_macros.cfg b/change_macros.cfg
+index 602973e..d399e4e 100644
+--- a/change_macros.cfg
++++ b/change_macros.cfg
+@@ -251,7 +251,8 @@ gcode:
+     SAVE_VARIABLE VARIABLE=fail_tool VALUE={printer.save_variables.variables.current_extruder}
+     SAVE_VARIABLE VARIABLE=changing_tool VALUE=0
+     SET_GCODE_VARIABLE MACRO=_CHECK_CHANGE_TOOL VARIABLE=retry VALUE=0
+-    
++    SET_GCODE_VARIABLE MACRO=_CHANGE_TOOL_RETURN VARIABLE=saved VALUE=0
++
+     # 判断保存值
+     _check_current_extruder_value
+     
+@@ -296,6 +297,10 @@ gcode:
+     {% set target_tool = params.T|int %}
+     {% set current_tool = printer.save_variables.variables.current_extruder %}
+     {% set retry = printer['gcode_macro _CHECK_CHANGE_TOOL'].retry %}
++    # Fix: these two were undefined here, so the save/restore below never ran and the
++    # slicer's next travel inherited _descend_z's F800 (13 mm/s).
++    {% set printer_state = printer.print_stats.state %}
++    {% set save_position = printer['gcode_macro _CHANGE_TOOL'].save_position|int %}
+     # 回零判断
+     {% if "xy" not in printer.toolhead.homed_axes or retry == 1 %}
+         G28 X Y
+@@ -313,8 +318,12 @@ gcode:
+             SAVE_VARIABLE VARIABLE=changing_tool VALUE=1
+ 
+             # 保存当前XY坐标
+-            {% if printer_state == "printing" and save_position == 1 %} 
++            # Only once per tool change: on the retry XY was just homed, so keep the
++            # state saved by the first attempt.
++            {% set saved = printer['gcode_macro _CHANGE_TOOL_RETURN'].saved|int %}
++            {% if printer_state == "printing" and save_position == 1 and saved == 0 %}
+                 SAVE_GCODE_STATE NAME=CHANGE_TOOL_PARK
++                SET_GCODE_VARIABLE MACRO=_CHANGE_TOOL_RETURN VARIABLE=saved VALUE=1
+             {% endif %}
+ 
+             # 恢复速度为100%
+@@ -327,9 +336,7 @@ gcode:
+             _LOCK_TOOL T={target_tool}
+ 
+             # 恢复XY坐标
+-            {% if printer_state == "printing" and save_position == 1 %} 
+-                RESTORE_GCODE_STATE NAME=CHANGE_TOOL_PARK MOVE=1 MOVE_SPEED=500
+-            {% endif %}
++            _CHANGE_TOOL_RETURN
+ 
+             # 下降Z轴
+             _descend_z
+@@ -341,6 +348,17 @@ gcode:
+         {% endif %}
+     {% endif %}
+ 
++# Return to the pre-change position (still 2 mm up) and restore the slicer's feedrate.
++# A separate macro so fail_flag is read after the unlock/lock ran, not when
++# _CHANGING_TOOL was rendered: after a failed change the head stays at the docks and
++# _CHECK_CHANGE_TOOL retries or pauses as before.
++[gcode_macro _CHANGE_TOOL_RETURN]
++variable_saved: 0
++gcode:
++    {% if saved == 1 and printer.save_variables.variables.fail_flag == 0 %}
++        RESTORE_GCODE_STATE NAME=CHANGE_TOOL_PARK MOVE=1 MOVE_SPEED=500
++    {% endif %}
++
+ # 检查最后换头结果
+ [gcode_macro _CHECK_CHANGE_TOOL]
+ variable_retry: 0

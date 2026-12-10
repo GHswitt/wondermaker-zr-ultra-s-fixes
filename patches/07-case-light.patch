@@ -1,0 +1,33 @@
+Case light: CASE_LIGHT_ON, CASE_LIGHT_OFF, CASE_LIGHT_TOGGLE in Klipper
+
+Adds case_light.cfg ([zr_case_light]) and its include. Needs two more files that this
+patch cannot install (install.sh does): klipper/extras/zr_case_light.py goes to
+~/klipper/klippy/extras/, system/99-zr-case-light.rules to /etc/udev/rules.d/. Without the
+module Klipper refuses to start ("Section 'zr_case_light' is not a valid config section").
+
+Files: case_light.cfg printer.cfg
+Apply in ~/printer_data/config:  patch -p1 < 07-case-light.patch
+
+diff --git a/case_light.cfg b/case_light.cfg
+new file mode 100644
+index 0000000..9b0b599
+--- /dev/null
++++ b/case_light.cfg
+@@ -0,0 +1,5 @@
++# zr-fixes (not a vendor file): case light on the host's GPIO76.
++# Adds CASE_LIGHT_ON, CASE_LIGHT_OFF and CASE_LIGHT_TOGGLE.
++# Needs ~/klipper/klippy/extras/zr_case_light.py and
++# /etc/udev/rules.d/99-zr-case-light.rules (both installed by install.sh).
++[zr_case_light]
+diff --git a/printer.cfg b/printer.cfg
+index 57712e8..67172c4 100644
+--- a/printer.cfg
++++ b/printer.cfg
+@@ -16,6 +16,7 @@
+ [include fz-wipe-nozzle.cfg]
+ [include test_macro.cfg]
+ [include zru-s.cfg]
++[include case_light.cfg]  # zr-fixes: CASE_LIGHT_ON/OFF/TOGGLE
+ 
+ 
+ [probe]               

@@ -1,0 +1,30 @@
+Mainboard fan: kick-start it and run it at 70 %
+
+[controller_fan motherboard_fan] had max_power 0.5 and no fan_speed. Klipper kick-starts a
+fan only below max_power, so the fan started at 50 % without a kick. Meanwhile the Z
+driver (TMC2209) logged its over-temperature warning (otpw, above 120 C) up to 200 times an
+hour on long prints; after this change none in the following prints. The fan is a 24 V
+fan on the 24 V board.
+
+Files: printer.cfg
+Apply in ~/printer_data/config:  patch -p1 < 04-mainboard-fan.patch
+
+diff --git a/printer.cfg b/printer.cfg
+index 24d22a1..a59ba9a 100644
+--- a/printer.cfg
++++ b/printer.cfg
+@@ -289,7 +289,13 @@ tachometer_poll_interval: 0.0001
+ 
+ [controller_fan motherboard_fan]
+ pin:PA8
+-max_power:0.5
++# zr-fixes: was max_power 0.5 with no fan_speed (= 50%), which disabled
++# Klipper's kick-start (it only kicks below max_power), so the fan may not
++# have started reliably. Now it kicks at full power and runs at 70% for
++# more cooling (Z driver over-temperature warnings).
++max_power: 1.0
++fan_speed: 0.7
++kick_start_time: 0.5
+ shutdown_speed: 0
+ stepper:stepper_x,stepper_y,stepper_z
+ idle_timeout:60

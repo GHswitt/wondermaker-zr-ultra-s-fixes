@@ -1,0 +1,26 @@
+Tool lock motor: accel 500 instead of 5000
+
+The lock motor (BH-35BYJ26 geared stepper) reached its full 500 full steps/s in 0.02 s,
+above its rated start rate. It sometimes stalled at the start of a LOCK or UNLOCK turn,
+which shows in klippy.log as "LOCK fail retry" and "UNLOCK TOOL FAILED" and can pause a
+print ("Failed to take extruder", ZRU-T016). With accel 500 it ramps up over about 0.2 s;
+each turn takes about 0.2 s longer.
+
+Files: change_extruder.cfg
+Apply in ~/printer_data/config:  patch -p1 < 06-lock-motor-accel.patch
+
+diff --git a/change_extruder.cfg b/change_extruder.cfg
+index 8bbd8b7..e8dbe75 100644
+--- a/change_extruder.cfg
++++ b/change_extruder.cfg
+@@ -32,7 +32,9 @@ endstop_pin = EX_T:PB4
+ microsteps = 16
+ rotation_distance = 40
+ velocity = 400
+-accel = 5000
++# zr-fixes: was 5000 (full speed in 0.02 s, above the BH-35BYJ26's start
++# rate), so the motor sometimes stalled at the start of a lock/unlock turn.
++accel = 500
+ 
+ [tmc2209 echelon_stepper trans_stepper]
+ uart_pin: EX_T:PB1
