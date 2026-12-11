@@ -144,6 +144,9 @@ same lines:
 | 13 load/unload outside the bed | 12 |
 | 14 PRINT_END once per print | 11 |
 | 15 LEDs follow the filament switches | 11 |
+| 17 marker for screen programs | 12, 13 |
+| 18 case light on after power-on | 07 |
+| 19 preheat only to 140 °C | 10 |
 
 The files in [`config/`](config/) are the vendor files with all patches applied. Use them to
 read the result or to compare with your files. Don't copy `printer.cfg` over yours: this copy
@@ -183,6 +186,7 @@ The rule takes effect at the next boot. For this boot, run `echo 76 | sudo tee
 | 16 | [Z offset calibration with T0](#16-z-offset-calibration-with-t0) | bug | `macros.cfg` |
 | 17 | [Marker for screen programs: load/unload mount the tool](#17-marker-for-screen-programs-loadunload-mount-the-tool) | feature | `led_status.cfg` |
 | 18 | [Case light on after power-on](#18-case-light-on-after-power-on) | comfort | `case_light.cfg`, module, udev rule |
+| 19 | [Preheat the first tool only to 140 °C](#19-preheat-the-first-tool-only-to-140-c) | comfort | `macros.cfg` |
 
 ### 01 Tool change returns at the slicer's speed
 
@@ -333,7 +337,8 @@ full heat-up of 30-60 s.
 
 **Fix.** Right after the bed starts heating, the print's first tool (through the slot mapping)
 starts heating in its dock while T0 homes and probes. Not when the first tool is T0 itself,
-which probes at 140 °C. Any ooze from the dock is cleared by the purge line.
+which probes at 140 °C. Any ooze from the dock is cleared by the purge line. Fix 19 lowers
+the preheat to a standby 140 °C.
 
 ### 11 Toolhead LED status colors
 
@@ -452,6 +457,16 @@ switched the light off leaves it off. `power_on_state: off` or `keep` (the defau
 dark. The udev rule now also exports the GPIO at boot, so the light works without the vendor
 touchscreen program (e.g. with another screen program). Needs fix 07, plus the module and rule
 from this version of the repo.
+
+### 19 Preheat the first tool only to 140 °C
+
+**Problem.** With fix 10 the print's first tool sits at full print temperature in its dock for
+the whole homing and probing: 2.9-6.1 minutes (median 4.5) over 12 prints here, to save 30-48 s
+of heat-up.
+
+**Fix.** The preheat goes only to a standby 140 °C (or the print temperature, if that is
+lower), the temperature T0 probes at. The `M109` after the pickup heats the tool the rest of
+the way at the start position. Needs fix 10.
 
 ## Findings that are not fixed here
 

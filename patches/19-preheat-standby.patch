@@ -1,0 +1,30 @@
+START_PRINT: preheat the first tool only to a standby 140 C
+
+With patch 10 the print's first tool sat at print temperature in its dock for the whole
+homing and probing: 2.9-6.1 minutes (median 4.5) over 12 prints, to save 30-48 s of
+heat-up. Now it waits at 140 C (the print temperature if that is lower), like T0 for
+probing; the M109 after the pickup heats it the rest of the way. Needs patch 10.
+
+Files: macros.cfg
+Apply in ~/printer_data/config:  patch -p1 < 19-preheat-standby.patch
+
+diff --git a/macros.cfg b/macros.cfg
+index 6dfbfbf..fab23b5 100644
+--- a/macros.cfg
++++ b/macros.cfg
+@@ -43,12 +43,13 @@ gcode:
+     {% set t = printer.save_variables.variables.box_modify_t0|int %}
+     # zr-fixes: preheat the print's first tool in its dock while T0 homes and probes, so the
+     # pickup after the mesh doesn't wait a full heat-up. Physical tool through the slot
+-    # mapping; not when it is T0 itself (T0 probes at 140 C).
++    # mapping; not when it is T0 itself (T0 probes at 140 C). Only to a standby 140 C
++    # (it sits 3-6 min in the dock); the M109 after the pickup heats it the rest of the way.
+     {% set first_tool = printer.save_variables.variables['box_modify_t%d' % INITIAL_TOOL]|default(INITIAL_TOOL)|int %}
+     SAVE_VARIABLE VARIABLE=box_modify_t0  value=0
+     M140 S{BED}
+     {% if 0 < first_tool < printer.save_variables.variables.thr_number|int %}
+-        SET_HEATER_TEMPERATURE HEATER=extruder{first_tool} TARGET={EXTRUDER}
++        SET_HEATER_TEMPERATURE HEATER=extruder{first_tool} TARGET={[140, EXTRUDER]|min}
+     {% endif %}
+     M109 S{140} T0
+     G28 
