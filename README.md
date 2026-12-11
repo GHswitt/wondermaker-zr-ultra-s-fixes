@@ -180,6 +180,7 @@ The rule takes effect at the next boot (or run `sudo chown t13dp /sys/class/gpio
 | 14 | [PRINT_END once per print, callable from the slicer](#14-print_end-once-per-print-callable-from-the-slicer) | bug | `macros.cfg` |
 | 15 | [LEDs follow the filament switches](#15-leds-follow-the-filament-switches) | feature | `led_status.cfg` |
 | 16 | [Z offset calibration with T0](#16-z-offset-calibration-with-t0) | bug | `macros.cfg` |
+| 17 | [Marker for screen programs: load/unload mount the tool](#17-marker-for-screen-programs-loadunload-mount-the-tool) | feature | `led_status.cfg` |
 
 ### 01 Tool change returns at the slicer's speed
 
@@ -421,6 +422,19 @@ that tool's Z offset, and every print after it was off by that much.
 
 **Fix.** The vendor's `PROBE_CALIBRATE` wrapper picks up T0 first when another tool or none is on
 the carriage.
+
+### 17 Marker for screen programs: load/unload mount the tool
+
+The vendor's `LOAD_FILAMENT` / `UNLOAD_FILAMENT T=n` heat the tool and move filament wherever it
+stands, in its dock or over the plate. With fixes 12 and 13 they fetch a docked tool, work
+outside the bed and put the carriage back. Both versions have the same names, so a screen
+program can't tell which one it would run.
+
+`_ZR_LOAD_UNLOAD_MOUNTS_TOOL` (in `led_status.cfg`) tells it. The macro only prints a line when
+called; what counts is that it exists. HelixScreen's proposed WonderMaker ZR support
+([prestonbrown/helixscreen#2311](https://github.com/prestonbrown/helixscreen/pull/2311)) offers
+per-tool Load/Unload only when it finds the marker. Without it, that screen still swaps and
+parks tools and shows the dock and filament state. Needs fixes 12 and 13.
 
 ## Findings that are not fixed here
 

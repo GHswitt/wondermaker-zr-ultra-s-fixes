@@ -1,0 +1,30 @@
+Marker macro: LOAD_FILAMENT / UNLOAD_FILAMENT mount the tool themselves
+
+_ZR_LOAD_UNLOAD_MOUNTS_TOOL only prints a line when called; what matters is that it exists.
+A screen program can look for it to know that LOAD_FILAMENT / UNLOAD_FILAMENT T=n here mount
+a docked tool, work outside the bed and restore the carriage (patches 12 and 13); the vendor
+versions move filament wherever the tool stands. HelixScreen's proposed WonderMaker ZR
+support (prestonbrown/helixscreen#2311) offers per-tool Load/Unload only with it.
+Needs patches 12 and 13.
+
+Files: led_status.cfg
+Apply in ~/printer_data/config:  patch -p1 < 17-load-unload-marker.patch
+
+diff --git a/led_status.cfg b/led_status.cfg
+index bb8cea5..73e5f14 100644
+--- a/led_status.cfg
++++ b/led_status.cfg
+@@ -314,3 +314,13 @@ gcode:
+             PARK_CURRENT_TOOL
+         {% endif %}
+     {% endif %}
++
++# zr-fixes: marker for HelixScreen's WonderMaker ZR provider (2026-12-11). Its presence
++# says that LOAD_FILAMENT / UNLOAD_FILAMENT T=n above mount the tool themselves, work
++# outside the bed and restore the carriage; the vendor versions heat and move filament
++# wherever the tool stands (in its dock or over the plate), so without the marker the
++# screen offers no per-tool Load/Unload. Called by hand it only prints this.
++[gcode_macro _ZR_LOAD_UNLOAD_MOUNTS_TOOL]
++description: Marker: LOAD_FILAMENT / UNLOAD_FILAMENT T=n mount the tool themselves
++gcode:
++    RESPOND MSG="LOAD_FILAMENT / UNLOAD_FILAMENT T=n mount the tool themselves"
