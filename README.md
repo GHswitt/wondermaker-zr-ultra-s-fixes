@@ -22,8 +22,8 @@ Every fix is available in three forms:
 |---|---|
 | [`patches/`](patches/) | One patch per fix, numbered in the order they build on each other |
 | [`config/`](config/) | The resulting config files (vendor files with all fixes, plus three new files) |
-| [`klipper/extras/zr_case_light.py`](klipper/extras/zr_case_light.py) | Klipper module for the case light (fix 07) |
-| [`system/99-zr-case-light.rules`](system/99-zr-case-light.rules) | udev rule for the case light (fix 07) |
+| [`klipper/extras/zr_case_light.py`](klipper/extras/zr_case_light.py) | Klipper module for the case light (fixes 07, 18) |
+| [`system/99-zr-case-light.rules`](system/99-zr-case-light.rules) | udev rule for the case light (fixes 07, 18) |
 | [`install.sh`](install.sh) | Install or remove all fixes over SSH |
 | [`backup-zr.sh`](backup-zr.sh) | Back up the printer to your PC over SSH |
 | [`tools/zr-remote-screen.py`](tools/zr-remote-screen.py) | Show and operate the printer's touchscreen from your PC |
@@ -149,7 +149,7 @@ The files in [`config/`](config/) are the vendor files with all patches applied.
 read the result or to compare with your files. Don't copy `printer.cfg` over yours: this copy
 has no SAVE_CONFIG block, and that block holds your printer's calibration.
 
-Fix 07 (case light) needs the module and the udev rule as well:
+Fixes 07 and 18 (case light) need the module and the udev rule as well:
 
 ```bash
 scp klipper/extras/zr_case_light.py t13dp@<printer-ip>:klipper/klippy/extras/
@@ -157,8 +157,9 @@ scp system/99-zr-case-light.rules t13dp@<printer-ip>:/tmp/
 ssh t13dp@<printer-ip> 'sudo install -m 644 /tmp/99-zr-case-light.rules /etc/udev/rules.d/ && sudo udevadm control --reload-rules'
 ```
 
-The rule takes effect at the next boot (or run `sudo chown t13dp /sys/class/gpio/gpio76/direction
-/sys/class/gpio/gpio76/value` once).
+The rule takes effect at the next boot. For this boot, run `echo 76 | sudo tee
+/sys/class/gpio/export` if `/sys/class/gpio/gpio76` doesn't exist yet, then `sudo chown t13dp
+/sys/class/gpio/gpio76/direction /sys/class/gpio/gpio76/value`.
 
 ## The fixes
 
@@ -181,6 +182,7 @@ The rule takes effect at the next boot (or run `sudo chown t13dp /sys/class/gpio
 | 15 | [LEDs follow the filament switches](#15-leds-follow-the-filament-switches) | feature | `led_status.cfg` |
 | 16 | [Z offset calibration with T0](#16-z-offset-calibration-with-t0) | bug | `macros.cfg` |
 | 17 | [Marker for screen programs: load/unload mount the tool](#17-marker-for-screen-programs-loadunload-mount-the-tool) | feature | `led_status.cfg` |
+| 18 | [Case light on after power-on](#18-case-light-on-after-power-on) | comfort | `case_light.cfg`, module, udev rule |
 
 ### 01 Tool change returns at the slicer's speed
 
@@ -274,8 +276,9 @@ VALUE=1`), so screen programs that show Klipper's output pins can switch it.
 Three parts:
 
 - the module [`zr_case_light.py`](klipper/extras/zr_case_light.py) in `~/klipper/klippy/extras/`;
-- the udev rule [`99-zr-case-light.rules`](system/99-zr-case-light.rules). When the touchscreen
-  program exports the GPIO at boot, the rule hands it to the user Klipper runs as (`t13dp`);
+- the udev rule [`99-zr-case-light.rules`](system/99-zr-case-light.rules). It exports the GPIO
+  at boot (since fix 18; before, only the vendor touchscreen program did, from its main screen)
+  and hands it to the user Klipper runs as (`t13dp`);
 - `case_light.cfg` (`[zr_case_light]`), included from `printer.cfg`.
 
 The touchscreen's own light button doesn't learn about changes made from Klipper. A Klipper
@@ -435,6 +438,20 @@ called; what counts is that it exists. HelixScreen's proposed WonderMaker ZR sup
 ([prestonbrown/helixscreen#2311](https://github.com/prestonbrown/helixscreen/pull/2311)) offers
 per-tool Load/Unload only when it finds the marker. Without it, that screen still swaps and
 parks tools and shows the dock and filament state. Needs fixes 12 and 13.
+
+### 18 Case light on after power-on
+
+**Problem.** After boot GPIO 76 is exported but not driven, so the light stays off until
+someone presses the button. The vendor touchscreen program never switches it at startup: it
+only exports the GPIO (from its main screen) and reads its state.
+
+**Fix.** `power_on_state: on` in `case_light.cfg`. When Klipper is ready, the module waits for
+the GPIO (up to 5 minutes; export and the udev rule can come after Klipper's start) and switches
+the light on, but only while nothing has switched it since boot. So a Klipper restart after you
+switched the light off leaves it off. `power_on_state: off` or `keep` (the default) leave it
+dark. The udev rule now also exports the GPIO at boot, so the light works without the vendor
+touchscreen program (e.g. with another screen program). Needs fix 07, plus the module and rule
+from this version of the repo.
 
 ## Findings that are not fixed here
 

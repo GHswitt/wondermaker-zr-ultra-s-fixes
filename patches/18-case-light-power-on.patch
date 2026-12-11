@@ -1,0 +1,23 @@
+Case light: on after power-on
+
+After boot GPIO 76 is exported but not driven, so the light stays off until someone
+presses the button. power_on_state: on in [zr_case_light] switches it on once Klipper is
+ready (it waits up to 5 minutes for the GPIO), but only while nothing has switched it
+since boot, so a Klipper restart leaves the light as it is. Needs the module and udev rule
+from this repo's current version (install.sh installs both): the rule now also exports
+the GPIO at boot, so the light works without the vendor touchscreen program.
+Needs patch 07.
+
+Files: case_light.cfg
+Apply in ~/printer_data/config:  patch -p1 < 18-case-light-power-on.patch
+
+diff --git a/case_light.cfg b/case_light.cfg
+index 9b0b599..c797627 100644
+--- a/case_light.cfg
++++ b/case_light.cfg
+@@ -3,3 +3,5 @@
+ # Needs ~/klipper/klippy/extras/zr_case_light.py and
+ # /etc/udev/rules.d/99-zr-case-light.rules (both installed by install.sh).
+ [zr_case_light]
++# Light on after power-on (not after a Klipper restart once it was switched).
++power_on_state: on

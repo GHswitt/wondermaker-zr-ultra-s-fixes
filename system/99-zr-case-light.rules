@@ -1,3 +1,6 @@
-# zr-fixes rule (not from the vendor): when the touchscreen client exports GPIO76
-# (case light), let Klipper's user t13dp switch it (zr_case_light.py).
+# zr-fixes rule (not from the vendor): export GPIO76 (case light) at boot, so it
+# exists without the vendor touchscreen program (which otherwise exports it from
+# its main screen), and when it is exported, let Klipper's user t13dp switch it
+# (zr_case_light.py). Exporting leaves it undriven (direction "in", light off).
+SUBSYSTEM=="gpio", KERNEL=="gpiochip64", ACTION=="add", RUN+="/bin/sh -c 'test -e /sys/class/gpio/gpio76 || echo 76 > /sys/class/gpio/export'"
 SUBSYSTEM=="gpio", KERNEL=="gpio76", ACTION=="add", RUN+="/bin/chown t13dp /sys/class/gpio/gpio76/direction /sys/class/gpio/gpio76/value"

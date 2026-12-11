@@ -189,10 +189,11 @@ else
         || die "writing ~/$MODULE failed"
     "${SSH[@]}" "cat > /tmp/99-zr-case-light.rules" < "$DIR/system/99-zr-case-light.rules" \
         || die "uploading the udev rule failed"
-    # The rule acts when the touchscreen client exports GPIO76 (at boot); chown now for this boot.
+    # The rule exports GPIO76 and hands it to the user at boot; for this boot do both now.
     "${SSH[@]}" "$SUDO install -m 644 /tmp/99-zr-case-light.rules $RULE && rm -f /tmp/99-zr-case-light.rules \
         && { $SUDO udevadm control --reload-rules; } \
-        && { [ ! -d /sys/class/gpio/gpio76 ] || { $SUDO chown $USER_ /sys/class/gpio/gpio76/direction /sys/class/gpio/gpio76/value; }; }" \
+        && { [ -d /sys/class/gpio/gpio76 ] || { $SUDO sh -c 'echo 76 > /sys/class/gpio/export'; }; } \
+        && { $SUDO chown $USER_ /sys/class/gpio/gpio76/direction /sys/class/gpio/gpio76/value; }" \
         || die "installing the udev rule failed"
 fi
 
