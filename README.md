@@ -24,6 +24,7 @@ Every fix is available in three forms:
 | [`config/`](config/) | The resulting config files (vendor files with all fixes, plus three new files) |
 | [`klipper/extras/zr_case_light.py`](klipper/extras/zr_case_light.py) | Klipper module for the case light (fixes 07, 18) |
 | [`system/99-zr-case-light.rules`](system/99-zr-case-light.rules) | udev rule for the case light (fixes 07, 18) |
+| [`system/klipper.service.d/zr-wait-can0.conf`](system/klipper.service.d/zr-wait-can0.conf) | systemd override: Klipper starts at boot without the vendor touchscreen program (fix 20) |
 | [`install.sh`](install.sh) | Install or remove all fixes over SSH |
 | [`backup-zr.sh`](backup-zr.sh) | Back up the printer to your PC over SSH |
 | [`tools/zr-remote-screen.py`](tools/zr-remote-screen.py) | Show and operate the printer's touchscreen from your PC |
@@ -187,6 +188,7 @@ The rule takes effect at the next boot. For this boot, run `echo 76 | sudo tee
 | 17 | [Marker for screen programs: load/unload mount the tool](#17-marker-for-screen-programs-loadunload-mount-the-tool) | feature | `led_status.cfg` |
 | 18 | [Case light on after power-on](#18-case-light-on-after-power-on) | comfort | `case_light.cfg`, module, udev rule |
 | 19 | [Preheat the first tool only to 140 °C](#19-preheat-the-first-tool-only-to-140-c) | comfort | `macros.cfg` |
+| 20 | [Klipper starts at boot without the vendor touchscreen program](#20-klipper-starts-at-boot-without-the-vendor-touchscreen-program) | only for another screen program | systemd override (not in `install.sh`) |
 
 ### 01 Tool change returns at the slicer's speed
 
@@ -468,6 +470,46 @@ of heat-up.
 lower), the temperature T0 probes at. The `M109` after the pickup heats the tool the rest of
 the way at the start position. Needs fix 10.
 
+### 20 Klipper starts at boot without the vendor touchscreen program
+
+Only needed if you stop and disable the vendor touchscreen program (`makerbase-client`), for
+example to run another screen program such as HelixScreen. With the vendor program running it
+changes nothing that matters.
+
+**Problem.** The vendor ships `klipper.service` disabled. At boot the touchscreen program
+starts Klipper (`systemctl restart klipper`) after four steps of its own. Disable the program
+and the printer comes up without Klipper: Moonraker and the web interface run, but the printer
+is "not ready" until you start Klipper by hand (`sudo systemctl start klipper`).
+
+The four steps, from the program's log and the scripts in `~/TM_T1/scripts/` (System 1.1.13).
+None is needed at a normal boot:
+
+1. `merge_config.py`: adds keys that are missing from `saved_variables.cfg` and `tmt1.ini`
+   from `~/TM_T1/factory_settings/`, keeping existing values. Only matters after a firmware
+   update, which runs the vendor program anyway.
+2. `canbus_query.py can0`: scans the CAN bus and matches the toolhead boards' UUIDs with
+   `wm_zru_thr0-3.cfg`. If fewer heads answer than before, it copies a template
+   (`~/TM_T1/other/printer<N>.cfg`) over `printer.cfg`: the "head configuration wiped after a
+   CAN timeout" fault under [Findings](#findings-that-are-not-fixed-here). Only needed after
+   swapping a toolhead board; skipping it is the safer side.
+3. `read_write_diameter.sh <n> 0`: only reads each tool's `nozzle_diameter` for the screen.
+4. `set_zru_include.sh 1`: makes sure `[include zru-s.cfg]` (chamber heater, air filter) is
+   active in `printer.cfg`. Nothing else turns it off.
+
+**Fix.** Enable `klipper.service`, with an override that starts it after the network and waits
+up to 30 s for `can0` (seven of the eight MCUs are on CAN; `ifupdown` brings it up from
+`/etc/network/interfaces.d/can0`). Not part of `install.sh` and not a patch; install by hand:
+
+```bash
+scp system/klipper.service.d/zr-wait-can0.conf t13dp@<printer-ip>:/tmp/
+ssh t13dp@<printer-ip> 'sudo install -D -m 644 /tmp/zr-wait-can0.conf /etc/systemd/system/klipper.service.d/zr-wait-can0.conf && sudo systemctl daemon-reload && sudo systemctl enable klipper'
+```
+
+Undo: `sudo systemctl disable klipper`, delete the override, `sudo systemctl daemon-reload`.
+If you turn the vendor program back on (for a firmware update), both start Klipper; the
+program's restart comes after its steps, as before. A firmware update or factory reset may
+disable `klipper.service` again: check `systemctl is-enabled klipper` after one.
+
 ## Findings that are not fixed here
 
 From the same review. Known issues and how to live with them.
@@ -572,11 +614,40 @@ python tools/zr-remote-screen.py <printer-ip> [--scale 2] [--fps 8]
   program that draws through DRM instead of fbdev leaves a stale frame there. One touch point
   only (no pinch).
 
-## Work in progress: HelixScreen
+## Using HelixScreen instead of the vendor touchscreen program
 
-A replacement of the vendor touchscreen program by [HelixScreen](https://github.com/prestonbrown/helixscreen),
-with a printer definition and per-tool support for the ZR Ultra S, is being tested. It isn't
-part of this repository yet and will be added once it works reliably.
+[HelixScreen](https://github.com/prestonbrown/helixscreen) replaces the vendor touchscreen
+program on our printer since 2026-12-12: faster, about 5 % of one core at idle against the
+vendor program's 50-95 %.
+
+**ZR support is not in a HelixScreen release yet.** It is proposed in
+[prestonbrown/helixscreen#2311](https://github.com/prestonbrown/helixscreen/pull/2311): the
+printer definition (detection, hardware mapping, bed mesh through `G29`, Z offset through
+`PROBE_CALIBRATE`), per-tool Load/Unload and mount/park on the tool panel, and the start-phase
+display. Stock HelixScreen 1.1.3 runs on the ZR, but takes it for another printer (here a
+FlashForge Creator 5) and offers no per-tool Load/Unload. Until the pull request is merged,
+the ZR support needs a HelixScreen built from that branch.
+
+From this repository, a printer without the vendor program needs:
+- **fix 14** plus `PRINT_END` in the slicer's end G-code (OrcaSlicer: Printer settings >
+  Machine G-code > end G-code); the vendor program used to send it after each print;
+- **fix 15**: the toolhead LEDs follow the filament switches;
+- **fix 17**: the marker the ZR support looks for (needs 12 and 13);
+- **fix 18**: the case light works without the vendor program;
+- **fix 20**: Klipper starts at boot. Install it *before* the first reboot without the vendor
+  program.
+
+HelixScreen's installer (`install.sh` from its release) recognises `makerbase-client` and
+disables it, and adds no Moonraker update entry here (the vendor's Moonraker is too old for
+it). It does not enable Klipper: that is fix 20.
+
+Lost without the vendor program:
+- power-loss recovery (the vendor's version applies mesh and tool offsets twice anyway);
+- the air filter fan switching on by itself during ABS prints: put `SET_FAN_SPEED FAN=air_fan
+  SPEED=1` in the ABS filament profile's start G-code, or `M106 P3 S255` from the slicer;
+- firmware and MCU updates: turn the vendor program back on for an update
+  (`sudo systemctl disable --now helixscreen; sudo systemctl enable --now makerbase-client`),
+  then switch back.
 
 ## Related projects
 
