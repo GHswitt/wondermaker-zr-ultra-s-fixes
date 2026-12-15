@@ -3,8 +3,8 @@ Marker macro: LOAD_FILAMENT / UNLOAD_FILAMENT mount the tool themselves
 _ZR_LOAD_UNLOAD_MOUNTS_TOOL only prints a line when called; what matters is that it exists.
 A screen program can look for it to know that LOAD_FILAMENT / UNLOAD_FILAMENT T=n here mount
 a docked tool, work outside the bed and restore the carriage (patches 12 and 13); the vendor
-versions move filament wherever the tool stands. HelixScreen's proposed WonderMaker ZR
-support (prestonbrown/helixscreen#2311) offers per-tool Load/Unload only with it.
+versions move filament wherever the tool stands. HelixScreen's WonderMaker ZR support
+(prestonbrown/helixscreen#2311) offers per-tool Load/Unload only with it.
 Needs patches 12 and 13.
 
 Files: led_status.cfg

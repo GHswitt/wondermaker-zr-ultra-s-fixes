@@ -441,7 +441,7 @@ outside the bed and put the carriage back. Both versions have the same names, so
 program can't tell which one it would run.
 
 `_ZR_LOAD_UNLOAD_MOUNTS_TOOL` (in `led_status.cfg`) tells it. The macro only prints a line when
-called; what counts is that it exists. HelixScreen's proposed WonderMaker ZR support
+called; what counts is that it exists. HelixScreen's WonderMaker ZR support
 ([prestonbrown/helixscreen#2311](https://github.com/prestonbrown/helixscreen/pull/2311)) offers
 per-tool Load/Unload only when it finds the marker. Without it, that screen still swaps and
 parks tools and shows the dock and filament state. Needs fixes 12 and 13.
@@ -620,13 +620,15 @@ python tools/zr-remote-screen.py <printer-ip> [--scale 2] [--fps 8]
 program on our printer since 2026-12-12: faster, about 5 % of one core at idle against the
 vendor program's 50-95 %.
 
-**ZR support is not in a HelixScreen release yet.** It is proposed in
+**ZR support is merged into HelixScreen, but not in a release yet** (as of 2026-12-15). It was
+added to HelixScreen's `main` branch with
 [prestonbrown/helixscreen#2311](https://github.com/prestonbrown/helixscreen/pull/2311): the
 printer definition (detection, hardware mapping, bed mesh through `G29`, Z offset through
 `PROBE_CALIBRATE`), per-tool Load/Unload and mount/park on the tool panel, and the start-phase
 display. Stock HelixScreen 1.1.3 runs on the ZR, but takes it for another printer (here a
-FlashForge Creator 5) and offers no per-tool Load/Unload. Until the pull request is merged,
-the ZR support needs a HelixScreen built from that branch.
+FlashForge Creator 5) and offers no per-tool Load/Unload. The 1.2 pre-releases up to
+v1.2.0-alpha.11 don't have the ZR support either. Until a newer release includes it, it needs a
+HelixScreen built from `main`.
 
 From this repository, a printer without the vendor program needs:
 - **fix 14** plus `PRINT_END` in the slicer's end G-code (OrcaSlicer: Printer settings >
