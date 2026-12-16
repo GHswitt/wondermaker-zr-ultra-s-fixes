@@ -473,8 +473,9 @@ the way at the start position. Needs fix 10.
 ### 20 Klipper starts at boot without the vendor touchscreen program
 
 Only needed if you stop and disable the vendor touchscreen program (`makerbase-client`), for
-example to run another screen program such as HelixScreen. With the vendor program running it
-changes nothing that matters.
+example to run another screen program such as HelixScreen. **Don't combine it with the vendor
+program:** with both starting at boot, the printer can lose its head configuration (step 2
+below).
 
 **Problem.** The vendor ships `klipper.service` disabled. At boot the touchscreen program
 starts Klipper (`systemctl restart klipper`) after four steps of its own. Disable the program
@@ -491,7 +492,9 @@ None is needed at a normal boot:
    `wm_zru_thr0-3.cfg`. If fewer heads answer than before, it copies a template
    (`~/TM_T1/other/printer<N>.cfg`) over `printer.cfg`: the "head configuration wiped after a
    CAN timeout" fault under [Findings](#findings-that-are-not-fixed-here). Only needed after
-   swapping a toolhead board; skipping it is the safer side.
+   swapping a toolhead board; skipping it is the safer side. The scan only sees boards that no
+   running Klipper has claimed yet, so if Klipper starts at the same time, it can count too few
+   heads and do exactly this. (Read from the script; not seen happening.)
 3. `read_write_diameter.sh <n> 0`: only reads each tool's `nozzle_diameter` for the screen.
 4. `set_zru_include.sh 1`: makes sure `[include zru-s.cfg]` (chamber heater, air filter) is
    active in `printer.cfg`. Nothing else turns it off.
@@ -506,8 +509,9 @@ ssh t13dp@<printer-ip> 'sudo install -D -m 644 /tmp/zr-wait-can0.conf /etc/syste
 ```
 
 Undo: `sudo systemctl disable klipper`, delete the override, `sudo systemctl daemon-reload`.
-If you turn the vendor program back on (for a firmware update), both start Klipper; the
-program's restart comes after its steps, as before. A firmware update or factory reset may
+**Before you turn the vendor program back on** (for a firmware update, or for good), run
+`sudo systemctl disable klipper`, because of step 2 above. Enable it again when you switch
+back. A firmware update or factory reset may
 disable `klipper.service` again: check `systemctl is-enabled klipper` after one.
 
 ## Findings that are not fixed here
@@ -648,8 +652,9 @@ Lost without the vendor program:
 - the air filter fan switching on by itself during ABS prints: put `SET_FAN_SPEED FAN=air_fan
   SPEED=1` in the ABS filament profile's start G-code, or `M106 P3 S255` from the slicer;
 - firmware and MCU updates: turn the vendor program back on for an update
-  (`sudo systemctl disable --now helixscreen; sudo systemctl enable --now makerbase-client`),
-  then switch back.
+  (`sudo systemctl disable klipper; sudo systemctl disable --now helixscreen; sudo systemctl
+  enable --now makerbase-client`), then switch back (`sudo systemctl disable --now
+  makerbase-client; sudo systemctl enable klipper; sudo systemctl enable --now helixscreen`).
 
 ## Related projects
 
