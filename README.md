@@ -189,6 +189,7 @@ The rule takes effect at the next boot. For this boot, run `echo 76 | sudo tee
 | 18 | [Case light on after power-on](#18-case-light-on-after-power-on) | comfort | `case_light.cfg`, module, udev rule |
 | 19 | [Preheat the first tool only to 140 °C](#19-preheat-the-first-tool-only-to-140-c) | comfort | `macros.cfg` |
 | 20 | [Klipper starts at boot without the vendor touchscreen program](#20-klipper-starts-at-boot-without-the-vendor-touchscreen-program) | only for another screen program | systemd override (not in `install.sh`) |
+| 21 | [Bed leveling always homes Z](#21-bed-leveling-always-homes-z) | bug | `macros.cfg` |
 
 ### 01 Tool change returns at the slicer's speed
 
@@ -514,20 +515,27 @@ Undo: `sudo systemctl disable klipper`, delete the override, `sudo systemctl dae
 back. A firmware update or factory reset may
 disable `klipper.service` again: check `systemctl is-enabled klipper` after one.
 
+### 21 Bed leveling always homes Z
+
+**Problem.** `G29`, the leveling that the touchscreen starts, homed only X and Y, and Z only if X
+and Y weren't homed when the macro started. But the first tool change or filament load after
+power-on marks Z as homed at an assumed height of 2-3 mm (`SET_KINEMATIC_POSITION` in `_raise_z` /
+`z_rise`). If you leveled after that, `G29` skipped Z homing and stored the `default` mesh in a
+wrong Z frame. Our first `default` mesh was 0.9 mm off, very likely for this reason. Prints with
+adaptive meshing (the default) are unaffected: `START_PRINT` homes Z itself.
+
+**Fix.** `G29` runs a full `G28` every time, as `START_PRINT` does. Leveling takes a little longer
+if Z was already homed; the bed now heats during homing. After installing, level once and save:
+the mean of a good `default` mesh is close to that of the adaptive meshes (about -0.8 to
+-0.95 mm here). `BED_MESH_CALIBRATE` sent by hand still trusts the homed state, so run `G28`
+before it.
+
 ## Findings that are not fixed here
 
 From the same review. Known issues and how to live with them.
 
 **Bed and probing**
 
-- **Touchscreen bed leveling doesn't home Z.** `G29` (used by the touchscreen's leveling) runs
-  `G28 X Y` and then `{% if "xy" not in printer.toolhead.homed_axes %}G28 Z`, which is never
-  true; it should test `"z"`. The vendor's `z_rise` / `_raise_z` also mark Z as homed at an
-  arbitrary height (`SET_KINEMATIC_POSITION`). So a leveling right after power-on stores the
-  `default` mesh in the wrong Z frame; ours was 0.9 mm off. Prints with adaptive meshing (the
-  default) are unaffected. Workaround: run `G28` before leveling from the touchscreen. The mean of
-  a good `default` mesh is close to that of the adaptive meshes (about -0.8 to -0.95 mm here).
-  Possible fix: `G28` instead of `G28 X Y` in `G29`.
 - **Every print adds a `printer-<date>.cfg` file** (about 12 KB) to the config folder, because
   `START_PRINT` saves the adaptive mesh with `SAVE_CONFIG`. Harmless; the touchscreen's "Clear
   memory" deletes them.

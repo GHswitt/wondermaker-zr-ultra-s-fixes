@@ -1,0 +1,40 @@
+G29: always home Z before measuring the bed mesh
+
+G29 homed only X and Y, and Z only if X and Y weren't homed when the macro started. But
+the first tool change or filament load after power-on marks Z as homed at an assumed height
+of 2-3 mm (SET_KINEMATIC_POSITION in _raise_z / z_rise). A leveling after that skipped Z
+homing and stored the default mesh in a wrong Z frame. Now G29 runs a full G28 every time,
+as START_PRINT does, and heats the bed from the start.
+
+Files: macros.cfg
+Apply in ~/printer_data/config:  patch -p1 < 21-mesh-home-z.patch
+
+diff --git a/macros.cfg b/macros.cfg
+index fab23b5..866e2bd 100644
+--- a/macros.cfg
++++ b/macros.cfg
+@@ -468,9 +468,12 @@ gcode:
+ variable_bed_leveling: False
+ gcode:
+     SET_GCODE_VARIABLE MACRO=G29 VARIABLE=bed_leveling VALUE={True}
+-    G28 X Y
+-    M400
+     M140 S55
++    # zr-fixes: full homing, always (was G28 X Y). z_rise and _raise_z mark an unhomed Z as
++    # homed at an assumed height (SET_KINEMATIC_POSITION), so homed_axes can't tell whether Z
++    # is real, and the mesh was measured in a wrong Z frame. G28 also picks up T0.
++    G28
++    M400
+     # 保存当前工具状态
+     {% set original_tool = printer.save_variables.variables.current_extruder|default(-1)|int %}
+     
+@@ -483,9 +486,6 @@ gcode:
+         M118 T0 extruder already grabbed
+     {% endif %}
+ 
+-    {% if "xy" not in printer.toolhead.homed_axes %}
+-        G28 Z
+-    {% endif %}
+     G1 X150 Y135 F3000
+     M104 S140            # 设置喷嘴目标温度为140度（不等待）
+     # G28  Z
