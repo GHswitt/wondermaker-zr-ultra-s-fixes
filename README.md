@@ -645,7 +645,8 @@ From the same review. Known issues and how to live with them.
 - **Faults in the vendor touchscreen program** (found by
   [Wondermaker+](https://github.com/anselor/Wondermaker_plus), which fixes them with binary
   patches): Wi-Fi reconnection gives up after some failures (open the Wi-Fi page on the
-  touchscreen, or use Ethernet); after a CAN timeout (e.g. a USB hub reset) the program may
+  touchscreen; Ethernet is no way out, `eth0` shows up in Linux but has no working hardware behind
+  it on the printer checked); after a CAN timeout (e.g. a USB hub reset) the program may
   wipe the configuration of all heads but the first and set the head count to 1 (restore `wm_zru_*.cfg`, the SAVE_CONFIG block and
   `saved_variables.cfg` from a backup); power-loss recovery applies mesh and tool offsets twice
   (check the first layers after such a resume).
