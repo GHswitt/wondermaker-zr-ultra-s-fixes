@@ -5,7 +5,8 @@
 #
 #   HOST          the printer's IP address or host name (required), e.g. 192.168.1.50
 #   (default)     install: apply every patch in patches/ to the printer's config, add the
-#                 case light module and udev rule, restart Klipper
+#                 case light module and udev rule, patch Klipper's filament sensor module,
+#                 restart Klipper
 #   --remove      remove: reverse every patch, delete the added files, restart Klipper
 #   --yes         don't ask before writing to the printer
 #   --no-restart  don't restart Klipper (the changes take effect at the next restart)
@@ -32,6 +33,8 @@ VENDOR_FILES=(printer.cfg macros.cfg change_macros.cfg change_extruder.cfg)
 NEW_FILES=(case_light.cfg tool_swap.cfg led_status.cfg)
 MODULE=klipper/klippy/extras/zr_case_light.py
 RULE=/etc/udev/rules.d/99-zr-case-light.rules
+SENSOR=filament_switch_sensor.py              # vendor module, changed by fix 23
+SENSOR_DIR=klipper/klippy/extras
 TESTED_SYSTEM=System_1.1.13
 
 usage() { echo "Usage: $0 HOST [--remove] [--yes] [--no-restart]   (-h for help)" >&2; exit 2; }
@@ -40,7 +43,7 @@ while [ $# -gt 0 ]; do
         --remove) REMOVE=1 ;;
         --yes) YES=1 ;;
         --no-restart) RESTART=0 ;;
-        -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
         -*) echo "Unknown option: $1" >&2; usage ;;
         *) [ -z "$HOST" ] || usage; HOST=$1 ;;
     esac
@@ -62,6 +65,8 @@ for tool in ssh curl patch cmp; do
 done
 PATCHES=(); for p in "$DIR"/patches/*.patch; do [ ! -e "$p" ] || PATCHES+=("$p"); done
 [ ${#PATCHES[@]} -gt 0 ] || die "no patches in $DIR/patches"
+SENSOR_PATCH=$DIR/klipper/patches/23-runout-message.patch
+[ -e "$SENSOR_PATCH" ] || die "$SENSOR_PATCH is missing"
 
 # ---------------------------------------------------------------- preflight
 log "Checking $USER_@$HOST"
@@ -89,7 +94,7 @@ else
     WORK=$DIR/work/$STAMP-install
     FILES=("${VENDOR_FILES[@]}")
 fi
-mkdir -p "$WORK/orig" "$WORK/new"
+mkdir -p "$WORK/orig/extras" "$WORK/new"
 
 # ---------------------------------------------------------------- download and patch locally
 log "Downloading ${FILES[*]}"
@@ -101,6 +106,8 @@ for f in "${FILES[@]}"; do
         die "cannot read ~/$CFG/$f on the printer"
     fi
 done
+"${SSH[@]}" "cat ~/$SENSOR_DIR/$SENSOR" > "$WORK/orig/extras/$SENSOR" 2>/dev/null \
+    || die "cannot read ~/$SENSOR_DIR/$SENSOR on the printer"
 
 if [ $REMOVE = 1 ]; then
     grep -q 'zr-fixes' "$WORK/orig/printer.cfg" \
@@ -110,7 +117,7 @@ else
     [ -z "$found" ] || die "the fixes are already installed (zr-fixes markers in: $(echo $found)). To reinstall, run with --remove first."
 fi
 
-cp -p "$WORK"/orig/* "$WORK/new/"
+cp -pR "$WORK"/orig/* "$WORK/new/"
 if [ $REMOVE = 1 ]; then
     ORDER=(); for ((i=${#PATCHES[@]}-1; i>=0; i--)); do ORDER+=("${PATCHES[i]}"); done
     PFLAG=-R
@@ -120,7 +127,14 @@ else
     PFLAG=-N
     log "Applying ${#ORDER[@]} patches to local copies"
 fi
+# True if patch file $1 fits the local copies in the given direction (-N or -R).
+fits() { patch -d "$WORK/new" -p1 -s -f --dry-run --no-backup-if-mismatch -r - "$2" < "$1" > /dev/null 2>&1; }
 for p in "${ORDER[@]}"; do
+    # Installed with an earlier version of this repo: that patch isn't there to reverse.
+    if [ $REMOVE = 1 ] && ! fits "$p" -R && fits "$p" -N; then
+        log "  --  $(basename "$p") is not installed, skipped"
+        continue
+    fi
     if ! patch -d "$WORK/new" -p1 -N -s --no-backup-if-mismatch -r - $PFLAG \
             < "$p" > "$WORK/patch.log" 2>&1; then
         cat "$WORK/patch.log" >&2
@@ -128,6 +142,17 @@ for p in "${ORDER[@]}"; do
     fi
     log "  ok  $(basename "$p")"
 done
+# The module is outside the config folder, so a factory reset leaves it patched, and an
+# installation from before fix 23 doesn't have it: patch or reverse it only where needed.
+if grep -q 'zr-fixes' "$WORK/orig/extras/$SENSOR"; then SENSOR_PATCHED=1; else SENSOR_PATCHED=0; fi
+if [ $SENSOR_PATCHED = $REMOVE ]; then
+    if ! patch -d "$WORK/new/extras" -p1 -N -s --no-backup-if-mismatch -r - \
+            $([ $REMOVE = 0 ] || echo -R) < "$SENSOR_PATCH" > "$WORK/patch.log" 2>&1; then
+        cat "$WORK/patch.log" >&2
+        die "$(basename "$SENSOR_PATCH") does not apply to the printer's $SENSOR. Nothing was changed on the printer. The files are in $WORK/orig."
+    fi
+    log "  ok  $(basename "$SENSOR_PATCH")"
+fi
 if [ $REMOVE = 1 ]; then
     for f in "${NEW_FILES[@]}"; do
         if [ -s "$WORK/new/$f" ]; then
@@ -147,6 +172,7 @@ for f in "${VENDOR_FILES[@]}" "${NEW_FILES[@]}"; do
     elif [ -e "$WORK/new/$f" ] && ! cmp -s "$WORK/orig/$f" "$WORK/new/$f"; then echo "  change   $f"
     fi
 done
+cmp -s "$WORK/orig/extras/$SENSOR" "$WORK/new/extras/$SENSOR" || echo "  change   ~/$SENSOR_DIR/$SENSOR"
 if [ $REMOVE = 1 ]; then
     echo "  delete   ~/$MODULE, $RULE"
 else
@@ -162,7 +188,7 @@ fi
 # ---------------------------------------------------------------- write to the printer
 RB=zr-fixes-backup/$STAMP
 log "Keeping the current files in ~/$RB on the printer"
-"${SSH[@]}" "mkdir -p ~/$RB && cd ~/$CFG && for f in ${VENDOR_FILES[*]} ${NEW_FILES[*]}; do [ ! -e \$f ] || cp -p \$f ~/$RB/; done" \
+"${SSH[@]}" "mkdir -p ~/$RB && cd ~/$CFG && for f in ${VENDOR_FILES[*]} ${NEW_FILES[*]}; do [ ! -e \$f ] || cp -p \$f ~/$RB/; done && cp -p ~/$SENSOR_DIR/$SENSOR ~/$RB/" \
     || die "cannot create ~/$RB on the printer; nothing was changed"
 
 log "Writing config files"
@@ -178,6 +204,12 @@ for f in "${VENDOR_FILES[@]}" "${NEW_FILES[@]}"; do
         log "  deleted  $f"
     fi
 done
+
+if ! cmp -s "$WORK/orig/extras/$SENSOR" "$WORK/new/extras/$SENSOR"; then
+    "${SSH[@]}" "cat > ~/$SENSOR_DIR/$SENSOR.zr-tmp && mv ~/$SENSOR_DIR/$SENSOR.zr-tmp ~/$SENSOR_DIR/$SENSOR" \
+        < "$WORK/new/extras/$SENSOR" || die "writing $SENSOR failed; restore the files from ~/$RB on the printer"
+    log "  wrote    ~/$SENSOR_DIR/$SENSOR"
+fi
 
 if [ $REMOVE = 1 ]; then
     log "Removing the case light module and udev rule"

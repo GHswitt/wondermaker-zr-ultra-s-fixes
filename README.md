@@ -12,6 +12,9 @@ Every fix is available in three forms:
 - as the **whole config file** with all fixes applied, in [`config/`](config/);
 - through **[`install.sh`](install.sh)**, which installs or removes all fixes together.
 
+Two fixes differ: 20 is a systemd file that you install by hand, and 23 patches a Klipper module
+instead of the configuration.
+
 > Not affiliated with WonderMaker. Use at your own risk. These changes modify the vendor's
 > macros for tool changes, pause/resume and heaters. Back up first (see below), and watch the
 > first prints after installing.
@@ -23,6 +26,7 @@ Every fix is available in three forms:
 | [`patches/`](patches/) | One patch per fix, numbered in the order they build on each other |
 | [`config/`](config/) | The resulting config files (vendor files with all fixes, plus three new files) |
 | [`klipper/extras/zr_case_light.py`](klipper/extras/zr_case_light.py) | Klipper module for the case light (fixes 07, 18) |
+| [`klipper/patches/23-runout-message.patch`](klipper/patches/23-runout-message.patch) | Patch for the vendor's `filament_switch_sensor.py` (fix 23) |
 | [`system/99-zr-case-light.rules`](system/99-zr-case-light.rules) | udev rule for the case light (fixes 07, 18) |
 | [`system/klipper.service.d/zr-wait-can0.conf`](system/klipper.service.d/zr-wait-can0.conf) | systemd override: Klipper starts at boot without the vendor touchscreen program (fix 20) |
 | [`install.sh`](install.sh) | Install or remove all fixes over SSH |
@@ -91,25 +95,30 @@ changes then take effect at the next restart.
 What the installer does:
 
 1. Checks SSH, `sudo`, the print state and the firmware version.
-2. Downloads `printer.cfg`, `macros.cfg`, `change_macros.cfg` and `change_extruder.cfg`, and
-   applies all patches to the local copies. If any patch doesn't apply, it stops, and nothing
-   on the printer has changed. When removing, it reverses the patches in reverse order.
+2. Downloads `printer.cfg`, `macros.cfg`, `change_macros.cfg`, `change_extruder.cfg` and the
+   Klipper module `filament_switch_sensor.py`, and applies all patches to the local copies. If
+   any patch doesn't apply, it stops, and nothing on the printer has changed. When removing, it
+   reverses the patches in reverse order.
 3. Shows which files change and asks before writing.
 4. Keeps the current files on the printer in `~/zr-fixes-backup/<date>-<time>/`, and on your PC
    in `work/`.
 5. Uploads the changed and new config files (`case_light.cfg`, `tool_swap.cfg`,
    `led_status.cfg`), installs `zr_case_light.py` into `~/klipper/klippy/extras/` and the udev
-   rule into `/etc/udev/rules.d/`. When removing, it deletes these files.
+   rule into `/etc/udev/rules.d/`, and patches `filament_switch_sensor.py` in the same `extras`
+   folder. When removing, it deletes the added files and restores the vendor's module.
 6. Restarts Klipper and waits until it reports `ready`.
 
 Your calibration is untouched: the SAVE_CONFIG block of `printer.cfg` (input shaper, PID, probe
 offset, meshes), `saved_variables.cfg` (tool offsets, dock positions) and the CAN UUIDs in
 `wm_zru_*.cfg`.
 
+To update from an earlier version of this repository, run `git pull`, then `./install.sh
+<printer-ip> --remove`, then `./install.sh <printer-ip>`.
+
 All or nothing on purpose: the installer has no per-fix selection. To pick single fixes, apply
 their patches by hand (next section).
 
-Every changed line is marked with a `zr-fixes:` comment, so `grep -n zr-fixes *.cfg` in the
+Every change is marked with a `zr-fixes:` comment, so `grep -n zr-fixes *.cfg` in the
 config folder shows what was changed.
 
 ### After "Restore Factory Settings" or a firmware update
@@ -148,6 +157,7 @@ same lines:
 | 17 marker for screen programs | 12, 13 |
 | 18 case light on after power-on | 07 |
 | 19 preheat only to 140 °C | 10 |
+| 22 swapping back keeps the slots apart | 09 |
 
 The files in [`config/`](config/) are the vendor files with all patches applied. Use them to
 read the result or to compare with your files. Don't copy `printer.cfg` over yours: this copy
@@ -164,6 +174,14 @@ ssh t13dp@<printer-ip> 'sudo install -m 644 /tmp/99-zr-case-light.rules /etc/ude
 The rule takes effect at the next boot. For this boot, run `echo 76 | sudo tee
 /sys/class/gpio/export` if `/sys/class/gpio/gpio76` doesn't exist yet, then `sudo chown t13dp
 /sys/class/gpio/gpio76/direction /sys/class/gpio/gpio76/value`.
+
+Fix 23 goes into Klipper's `extras` folder and needs a restart of the Klipper service:
+
+```bash
+cd ~/klipper/klippy/extras
+patch -p1 < 23-runout-message.patch
+sudo systemctl restart klipper
+```
 
 ## The fixes
 
@@ -190,6 +208,8 @@ The rule takes effect at the next boot. For this boot, run `echo 76 | sudo tee
 | 19 | [Preheat the first tool only to 140 °C](#19-preheat-the-first-tool-only-to-140-c) | comfort | `macros.cfg` |
 | 20 | [Klipper starts at boot without the vendor touchscreen program](#20-klipper-starts-at-boot-without-the-vendor-touchscreen-program) | only for another screen program | systemd override (not in `install.sh`) |
 | 21 | [Bed leveling always homes Z](#21-bed-leveling-always-homes-z) | bug | `macros.cfg` |
+| 22 | [Swapping back to the first tool keeps the slots apart](#22-swapping-back-to-the-first-tool-keeps-the-slots-apart) | bug in fix 09 | `macros.cfg` |
+| 23 | [Runout message fits when a spare takes over](#23-runout-message-fits-when-a-spare-takes-over) | bug | Klipper module `filament_switch_sensor.py` |
 
 ### 01 Tool change returns at the slicer's speed
 
@@ -529,6 +549,29 @@ if Z was already homed; the bed now heats during homing. After installing, level
 the mean of a good `default` mesh is close to that of the adaptive meshes (about -0.8 to
 -0.95 mm here). `BED_MESH_CALIBRATE` sent by hand still trusts the homed state, so run `G28`
 before it.
+
+### 22 Swapping back to the first tool keeps the slots apart
+
+**Problem.** With fix 09, `RESUME` moves every slot of the paused tool to the tool on the
+carriage. If you swapped T0 for T3 in one pause and went back to T0 in a later one, slots 0 and 3
+both pointed to T0. A print that uses only one of them is fine, but one that uses both would have
+printed slot 3 with the wrong tool until its end.
+
+**Fix.** When you swap back, the tool you put away keeps its own slot if it still has filament. Its
+heater stays off until the slicer's next change to it. If it is empty, all its slots move to the
+new tool, as before. Needs fix 09.
+
+### 23 Runout message fits when a spare takes over
+
+**Problem.** On a runout the vendor's `filament_switch_sensor.py` says "Click OK, reload filament
+until blue light is on, push until resistance is felt, then resume" (`ZRU-M002` for toolhead 1) as
+soon as the sensor opens. With a spare tool set (fix 09), the printer switches tools and prints on
+by itself, so there is nothing to reload or resume.
+
+**Fix.** If a usable spare is set, the message is "Toolhead 1 ran out, switching to spare toolhead
+3". In every other case the vendor's message still shows. Like the vendor's messages, it counts
+toolheads from 1. A firmware update may bring the vendor's file back; that does no harm, and
+`install.sh` patches it again.
 
 ## Findings that are not fixed here
 

@@ -1,0 +1,59 @@
+Runout message: no "reload filament, then resume" when a spare tool takes over
+
+On a runout the vendor's filament_switch_sensor.py sends "reload filament ..., then
+resume" (ZRU-M002 for toolhead 1) as soon as the switch opens, before _SPARE_RUNOUT
+(patch 09) decides. With a usable spare set, the printer goes on by itself, so the message
+was wrong. Now it says "Toolhead 1 ran out, switching to spare toolhead 3" in that case,
+and the vendor's message in every other. Useful only with patch 09, harmless without it.
+
+This is a Klipper module, not a config file.
+File: filament_switch_sensor.py
+Apply in ~/klipper/klippy/extras:  patch -p1 < 23-runout-message.patch
+Then: sudo systemctl restart klipper  (RESTART keeps the old module loaded)
+
+diff --git a/filament_switch_sensor.py b/filament_switch_sensor.py
+index 6fb8ceb..ec45508 100644
+--- a/filament_switch_sensor.py
++++ b/filament_switch_sensor.py
+@@ -41,7 +41,41 @@ class RunoutHelper:
+             desc=self.cmd_SET_FILAMENT_SENSOR_help)
+     def _handle_ready(self):
+         self.min_event_systime = self.reactor.monotonic() + 2.
++    # zr-fixes: the spare tool that will take over from this sensor's tool, or None. Same
++    # conditions as _SPARE_RUNOUT in tool_swap.cfg, which does the switch.
++    def _get_spare(self, eventtime):
++        kind, num = self.name[:-1].rstrip('_'), self.name[-1:]
++        if kind not in ("filament", "path") or not num.isdigit():
++            return None
++        tool = int(num)
++        ps = self.printer.lookup_object('print_stats')
++        if ps.get_status(eventtime)["state"] != "printing":
++            return None
++        sv = self.printer.lookup_object('save_variables').allVariables
++        spare = int(sv.get('spare_t%d' % tool, -1))
++        if not 0 <= spare < int(sv['thr_number']) or spare == tool:
++            return None
++        if (tool != int(sv['current_extruder'])
++            and tool not in [int(sv['box_modify_t%d' % i]) for i in range(4)]):
++            return None
++        for name in ("filament%d" % spare, "path_%d" % spare):
++            sensor = self.printer.lookup_object('filament_switch_sensor ' + name)
++            if not sensor.get_status(eventtime)["filament_detected"]:
++                return None
++        return tool, spare
+     def _respond_runout_error(self):
++        # zr-fixes: no "reload filament, then resume" when a spare tool takes over. Any
++        # problem here must not stop the runout handling: show the vendor's message then.
++        try:
++            switch = self._get_spare(self.reactor.monotonic())
++        except Exception:
++            logging.exception("Spare tool check failed")
++            switch = None
++        if switch is not None:
++            self.gcode.respond_info(
++                "Toolhead %d ran out, switching to spare toolhead %d"
++                % (switch[0] + 1, switch[1] + 1))
++            return
+         if self.name == "filament0":
+             self.gcode._respond_error("ZRU-M002: Toolhead 1 runout/broken. Click OK, reload filament until blue light is on, push until resistance is felt, then resume.")
+         elif self.name == "filament1":
