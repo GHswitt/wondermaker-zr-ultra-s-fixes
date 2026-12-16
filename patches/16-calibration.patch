@@ -1,19 +1,39 @@
-G29: always home Z before measuring the bed mesh
+Calibration: G29 always homes Z, PROBE_CALIBRATE uses T0
 
-G29 homed only X and Y, and Z only if X and Y weren't homed when the macro started. But
+1. G29 homed only X and Y, and Z only if X and Y weren't homed when the macro started. But
 the first tool change or filament load after power-on marks Z as homed at an assumed height
 of 2-3 mm (SET_KINEMATIC_POSITION in _raise_z / z_rise). A leveling after that skipped Z
 homing and stored the default mesh in a wrong Z frame. Now G29 runs a full G28 every time,
 as START_PRINT does, and heats the bed from the start.
+2. The probe's z_offset belongs to T0: the tool Z offsets in saved_variables.cfg are measured
+against it, and Z homing always picks up T0. Run with another tool on the carriage, the
+paper test (PROBE_CALIBRATE) shifted z_offset by that tool's offset. The vendor wrapper now
+picks up T0 first when another tool or none is mounted.
 
 Files: macros.cfg
-Apply in ~/printer_data/config:  patch -p1 < 21-mesh-home-z.patch
+Apply in ~/printer_data/config:  patch -p1 < 16-calibration.patch
 
 diff --git a/macros.cfg b/macros.cfg
-index fab23b5..866e2bd 100644
+index 97ed11d..69daf33 100644
 --- a/macros.cfg
 +++ b/macros.cfg
-@@ -468,9 +468,12 @@ gcode:
+@@ -480,7 +480,14 @@ gcode:
+     {% else %}
+         G90 
+         G1 Z5 F15000
+-    {% endif %}   
++    {% endif %}
++    # zr-fixes: calibrate with T0 mounted. The probe's z_offset belongs to T0
++    # (the tool Z offsets in saved_variables.cfg are measured against it); with
++    # another tool the paper test would shift it by that tool's offset.
++    {% if printer.save_variables.variables.current_extruder|default(99)|int != 0 %}
++        _CHANGE_TOOL T=0
++        G90
++    {% endif %}
+     G1 X150 Y150 F3000
+     PROBE_CALIBRATE_BASE
+ 
+@@ -488,9 +495,12 @@ gcode:
  variable_bed_leveling: False
  gcode:
      SET_GCODE_VARIABLE MACRO=G29 VARIABLE=bed_leveling VALUE={True}
@@ -28,7 +48,7 @@ index fab23b5..866e2bd 100644
      # 保存当前工具状态
      {% set original_tool = printer.save_variables.variables.current_extruder|default(-1)|int %}
      
-@@ -483,9 +486,6 @@ gcode:
+@@ -503,9 +513,6 @@ gcode:
          M118 T0 extruder already grabbed
      {% endif %}
  

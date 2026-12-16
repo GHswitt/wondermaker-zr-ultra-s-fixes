@@ -4,19 +4,23 @@ RESUME used to reheat each tool to its own pause-time target, so a tool picked u
 during the pause stayed cold and the resume failed with "Extrude below minimum temp". Now
 PAUSE records the printing tool and position; if another tool is on the carriage at
 RESUME, the print goes on with it (slot mapping, temperature and pressure advance taken
-over, 30 mm purge, its own offsets).
+over, 30 mm purge, its own offsets). If you swap back in a later pause, the tool you put away
+keeps its own slot as long as it has filament.
 tool_swap.cfg adds SET_SPARE_TOOL T=<tool> SPARE=<tool> (per print, used once): on a runout
 of T (hub or toolhead sensor) the print switches to the spare without pausing. Without a
-spare it pauses as before. Needs patches 03 and 07 (context).
+spare it pauses as before.
+Optional second part: klipper/patches/09-runout-message.patch, so that the runout message
+doesn't ask for new filament when a spare takes over.
+Needs patches 03, 07 (same lines).
 
 Files: macros.cfg printer.cfg tool_swap.cfg
 Apply in ~/printer_data/config:  patch -p1 < 09-tool-swap-spare-tool.patch
 
 diff --git a/macros.cfg b/macros.cfg
-index f31157c..8c18073 100644
+index 220b6fd..f0177cd 100644
 --- a/macros.cfg
 +++ b/macros.cfg
-@@ -126,6 +126,13 @@ gcode:
+@@ -125,6 +125,13 @@ gcode:
      SAVE_VARIABLE VARIABLE=box_modify_t1 VALUE=1
      SAVE_VARIABLE VARIABLE=box_modify_t2 VALUE=2
      SAVE_VARIABLE VARIABLE=box_modify_t3 VALUE=3
@@ -30,7 +34,7 @@ index f31157c..8c18073 100644
      
  
  [gcode_macro E_axis_move]
-@@ -186,8 +193,17 @@ gcode:
+@@ -185,8 +192,17 @@ gcode:
          SET_GCODE_VARIABLE MACRO=RESUME VARIABLE=airfan VALUE={printer["fan_generic air_fan"].speed*255}
      {% endif %}
  
@@ -50,7 +54,7 @@ index f31157c..8c18073 100644
      M25                                                                              
      {% if (printer.gcode_move.position.z + z) < printer.toolhead.axis_maximum.z %}       
          E_axis_move L=-{e} S={2100}
-@@ -229,54 +245,80 @@ variable_etemp: 0
+@@ -228,54 +244,87 @@ variable_etemp: 0
  variable_fan:0.0
  variable_afan: 0.0
  variable_airfan: 0.0
@@ -76,15 +80,22 @@ index f31157c..8c18073 100644
 +    # The vendor version reheated each tool to its own pause-time target (0 for an idle
 +    # tool) and returned with the old tool's offsets.
 +    {% set swapped = 0 <= pause_tool < thr_number and 0 <= now_tool < thr_number and now_tool != pause_tool %}
++    # Swapped back: the old tool had taken over the new one's own slot. Then the old tool keeps
++    # its own slot (a print may use both), unless it is empty.
++    {% set back = swapped and vars['box_modify_t%d_backup' % now_tool]|int == pause_tool
++                  and printer['filament_switch_sensor filament%d' % pause_tool].filament_detected %}
 +    {% set ns = namespace(map=[], temps=[]) %}
 +    {% for i in range(4) %}
 +        {% set v = vars['box_modify_t%d_backup' % i]|int %}
-+        {% set ns.map = ns.map + [now_tool if (swapped and v == pause_tool) else v] %}
++        {% set ns.map = ns.map + [now_tool if (swapped and v == pause_tool and not (back and i == pause_tool)) else v] %}
 +    {% endfor %}
 +    {% set stored = [resume_temperature0, resume_temperature1, resume_temperature2, resume_temperature3] %}
 +    {% for i in range(4) %}
 +        {% if swapped and i == now_tool %}
 +            {% set ns.temps = ns.temps + [[stored[i], stored[pause_tool]]|max] %}
++        {% elif back and i == pause_tool %}
++            # Off until its slot comes up: the slicer heats it (M109) at every tool change.
++            {% set ns.temps = ns.temps + [0] %}
 +        {% elif i in ns.map or i == now_tool %}
 +            {% set ns.temps = ns.temps + [stored[i]] %}
 +        {% else %}
@@ -170,7 +181,7 @@ index f31157c..8c18073 100644
      E_axis_move L=-{e} S=900
      # RESTORE_GCODE_STATE NAME=PAUSEPARK MOVE=1 MOVE_SPEED=100
  
-@@ -286,7 +328,19 @@ gcode:
+@@ -285,7 +334,19 @@ gcode:
      M106 S{fan}
      M106 P2 S{afan}
      M106 P3 S{airfan}
@@ -191,7 +202,7 @@ index f31157c..8c18073 100644
      # zr-fixes: undo the retract above at the print position (RESTORE_GCODE_STATE
      # restores only the E coordinate, not the filament). The extra state keeps the
      # slicer's E position and extrude mode unchanged.
-@@ -349,6 +403,13 @@ gcode:
+@@ -347,6 +408,13 @@ gcode:
      SAVE_VARIABLE VARIABLE=box_modify_t1 VALUE=1
      SAVE_VARIABLE VARIABLE=box_modify_t2 VALUE=2
      SAVE_VARIABLE VARIABLE=box_modify_t3 VALUE=3

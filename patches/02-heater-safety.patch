@@ -1,15 +1,18 @@
-Heaters: min_temp 0 instead of -100 on the four hotends and the bed
+Heaters: idle timeout also covers bed and chamber; detect an open thermistor
 
-An open thermistor reads about -99.6 C, which min_temp -100 accepts. Only verify_heater
-caught it, after up to 30 s at full power on a cold start. With min_temp 0 Klipper shuts
-down at once. Side effect: Klipper won't start in a room below 0 C. The chamber keeps its
-vendor min_temp of -20, which already catches an open sensor.
+1. The vendor's [idle_timeout] switched off only the four hotends, so a bed or chamber heated
+outside a print (manual preheat, aborted start) stayed on indefinitely. Now both are switched
+off too, unless a print is paused (the print stays stuck to the bed; RESUME reheats the bed).
+2. min_temp 0 instead of -100 on the four hotends and the bed. An open thermistor reads about
+-99.6 C, which -100 accepts. Only verify_heater caught it, after up to 30 s at full power on a
+cold start. Now Klipper shuts down at once. Side effect: Klipper won't start in a room below
+0 C. The chamber keeps its vendor min_temp of -20, which already catches an open sensor.
 
 Files: printer.cfg
-Apply in ~/printer_data/config:  patch -p1 < 05-heater-min-temp.patch
+Apply in ~/printer_data/config:  patch -p1 < 02-heater-safety.patch
 
 diff --git a/printer.cfg b/printer.cfg
-index a59ba9a..57712e8 100644
+index e42e66a..d0296d2 100644
 --- a/printer.cfg
 +++ b/printer.cfg
 @@ -115,7 +115,8 @@ pwm_cycle_time:0.1
@@ -62,3 +65,23 @@ index a59ba9a..57712e8 100644
  max_temp: 120
  pwm_cycle_time:0.1
  
+@@ -432,11 +437,18 @@ recover_velocity: 50.0
+ [idle_timeout]
+ timeout: 600
+ gcode:
+-    M118 Idle timeout, all heaters off
+     {% set thr_number = printer.save_variables.variables.thr_number|int %}
+     {% for i in range(thr_number) %}
+         M104 T{i} S0
+     {% endfor %}
++    # zr-fixes: bed and chamber off too, except while a print is paused
++    {% if printer.print_stats.state != "paused" %}
++        M140 S0
++        SET_HEATER_TEMPERATURE HEATER=chamber TARGET=0
++        M118 Idle timeout, all heaters off
++    {% else %}
++        M118 Idle timeout, hotends off (paused: bed and chamber stay on)
++    {% endif %}
+ 
+ 
+ [force_move]

@@ -17,6 +17,8 @@
 # Refuses while a print is running or paused. Make a backup first (backup-zr.sh).
 # The replaced files are also kept on the printer in ~/zr-fixes-backup/<timestamp>/ and on
 # this PC in work/<timestamp>-<install|remove>/.
+# Fixes from another version of this repo are neither removed nor overwritten: remove them
+# with the version that installed them (the script shows the commands).
 #
 # Environment: ZR_USER (default t13dp, the printer's login),
 #              ZR_SUDO_PASS (the vendor's factory password, default TM88888).
@@ -30,10 +32,12 @@ PASS=${ZR_SUDO_PASS:-TM88888}
 DIR=$(cd "$(dirname "$0")" && pwd)
 CFG=printer_data/config                       # relative to the printer user's home
 VENDOR_FILES=(printer.cfg macros.cfg change_macros.cfg change_extruder.cfg)
-NEW_FILES=(case_light.cfg tool_swap.cfg led_status.cfg)
+NEW_FILES=(case_light.cfg tool_swap.cfg led_status.cfg z_adjust.cfg extruder_cal.cfg)
+VERSION=2                                     # raise it when a published patch changes
+VERSION_FILE=zr-fixes-version.txt             # in the config folder: the installed version
 MODULE=klipper/klippy/extras/zr_case_light.py
 RULE=/etc/udev/rules.d/99-zr-case-light.rules
-SENSOR=filament_switch_sensor.py              # vendor module, changed by fix 23
+SENSOR=filament_switch_sensor.py              # vendor module, changed by fix 09
 SENSOR_DIR=klipper/klippy/extras
 TESTED_SYSTEM=System_1.1.13
 
@@ -43,7 +47,7 @@ while [ $# -gt 0 ]; do
         --remove) REMOVE=1 ;;
         --yes) YES=1 ;;
         --no-restart) RESTART=0 ;;
-        -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
         -*) echo "Unknown option: $1" >&2; usage ;;
         *) [ -z "$HOST" ] || usage; HOST=$1 ;;
     esac
@@ -65,7 +69,7 @@ for tool in ssh curl patch cmp; do
 done
 PATCHES=(); for p in "$DIR"/patches/*.patch; do [ ! -e "$p" ] || PATCHES+=("$p"); done
 [ ${#PATCHES[@]} -gt 0 ] || die "no patches in $DIR/patches"
-SENSOR_PATCH=$DIR/klipper/patches/23-runout-message.patch
+SENSOR_PATCH=$DIR/klipper/patches/09-runout-message.patch
 [ -e "$SENSOR_PATCH" ] || die "$SENSOR_PATCH is missing"
 
 # ---------------------------------------------------------------- preflight
@@ -84,6 +88,32 @@ log "Firmware: ${system:-unknown}"
 if [ "$system" != "$TESTED_SYSTEM" ]; then
     log "WARNING: the patches were made for $TESTED_SYSTEM. They are checked below; if one"
     log "         doesn't apply, nothing is changed on the printer."
+fi
+
+# Before version 2 the installer wrote no version file. Its patches differ from today's, so
+# they can be reversed only with that version.
+installed=$("${SSH[@]}" "cd ~/$CFG && if grep -q 'zr-fixes' ${VENDOR_FILES[*]}; then cat $VERSION_FILE 2>/dev/null || echo old; fi" 2>/dev/null) \
+    || die "cannot read ~/$CFG on the printer"
+if [ -n "$installed" ] && [ "$installed" != $VERSION ]; then
+    [ "$installed" = old ] && tag=v1 || tag=v$installed
+    cat >&2 <<EOF
+
+The printer has the fixes of another version of this repo ($tag, or single patches applied by
+hand). This version ($VERSION) can't remove or replace them. Nothing was changed.
+
+Remove them with the version that installed them, then install this one:
+
+    git checkout $tag
+    bash install.sh $HOST --remove
+    git checkout main
+    ./install.sh $HOST
+
+Without git: download that version from
+https://github.com/GHswitt/wondermaker-zr-ultra-s-fixes/tree/$tag
+Patches applied by hand: take each out with the file you applied, patch -p1 -R < FILE.
+
+EOF
+    die "other version installed"
 fi
 
 STAMP=$(date +%Y%m%d-%H%M%S)
@@ -130,7 +160,7 @@ fi
 # True if patch file $1 fits the local copies in the given direction (-N or -R).
 fits() { patch -d "$WORK/new" -p1 -s -f --dry-run --no-backup-if-mismatch -r - "$2" < "$1" > /dev/null 2>&1; }
 for p in "${ORDER[@]}"; do
-    # Installed with an earlier version of this repo: that patch isn't there to reverse.
+    # A patch added to this version after the installation isn't there to reverse.
     if [ $REMOVE = 1 ] && ! fits "$p" -R && fits "$p" -N; then
         log "  --  $(basename "$p") is not installed, skipped"
         continue
@@ -142,8 +172,8 @@ for p in "${ORDER[@]}"; do
     fi
     log "  ok  $(basename "$p")"
 done
-# The module is outside the config folder, so a factory reset leaves it patched, and an
-# installation from before fix 23 doesn't have it: patch or reverse it only where needed.
+# The module is outside the config folder, so a factory reset leaves it patched, and a
+# firmware update may bring the vendor's back: patch or reverse it only where needed.
 if grep -q 'zr-fixes' "$WORK/orig/extras/$SENSOR"; then SENSOR_PATCHED=1; else SENSOR_PATCHED=0; fi
 if [ $SENSOR_PATCHED = $REMOVE ]; then
     if ! patch -d "$WORK/new/extras" -p1 -N -s --no-backup-if-mismatch -r - \
@@ -204,6 +234,12 @@ for f in "${VENDOR_FILES[@]}" "${NEW_FILES[@]}"; do
         log "  deleted  $f"
     fi
 done
+
+if [ $REMOVE = 1 ]; then
+    "${SSH[@]}" "rm -f ~/$CFG/$VERSION_FILE" || log "WARNING: deleting $VERSION_FILE failed"
+else
+    "${SSH[@]}" "echo $VERSION > ~/$CFG/$VERSION_FILE" || die "writing $VERSION_FILE failed"
+fi
 
 if ! cmp -s "$WORK/orig/extras/$SENSOR" "$WORK/new/extras/$SENSOR"; then
     "${SSH[@]}" "cat > ~/$SENSOR_DIR/$SENSOR.zr-tmp && mv ~/$SENSOR_DIR/$SENSOR.zr-tmp ~/$SENSOR_DIR/$SENSOR" \

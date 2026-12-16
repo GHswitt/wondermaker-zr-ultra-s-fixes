@@ -1,0 +1,65 @@
+START_PRINT: preheat the first tool to a standby 140 C, let the bed heat through
+
+1. START_PRINT heated the print's first tool only after the bed mesh and the tool pickup, so
+M109 waited a full heat-up (30-60 s). Now the first tool (through the slot mapping) waits in
+its dock at 140 C (the print temperature if that is lower) while T0 homes and probes; the M109
+after the pickup heats it the rest of the way. Not when the first tool is T0 itself.
+2. The bed sensor reaches the target before the plate does, and the plate still bends while it
+heats through, so the mesh was measured too early. Now START_PRINT waits before the mesh: 3 s
+per degree the bed had to heat (22 to 55 C: 99 s), little or nothing when it is still warm.
+Change it with variable_seconds_per_degree in [gcode_macro _BED_SETTLE]; 0 turns it off.
+
+Files: macros.cfg
+Apply in ~/printer_data/config:  patch -p1 < 10-print-start.patch
+
+diff --git a/macros.cfg b/macros.cfg
+index f0177cd..1632c42 100644
+--- a/macros.cfg
++++ b/macros.cfg
+@@ -4,6 +4,24 @@ gcode:
+     RESET_FLOW_EXTRUDER
+ 
+ 
++# zr-fixes: the bed sensor reaches the target before the plate does, and the plate still bends
++# while it heats through, so the mesh would be measured too early. Waits a time that depends
++# on how far the bed had to heat: a bed still warm from the last print waits little or not
++# at all. Change the factor below; 0 turns the wait off.
++[gcode_macro _BED_SETTLE]
++variable_seconds_per_degree: 3.0
++gcode:
++    {% set target = params.TARGET|float %}
++    {% set wait = ((target - params.START|float) * seconds_per_degree)|round|int %}
++    {% if target >= 30 and wait >= 5 %}
++        {% for left in range(wait, 0, -30) %}
++            RESPOND MSG="Bed heating through before the mesh: {left} s left"
++            G4 P{[left, 30]|min * 1000}
++            M400
++        {% endfor %}
++    {% endif %}
++
++
+ [gcode_macro START_PRINT] #开始打印宏
+ variable_adaptive_mesh: False
+ variable_adaptive_mesh_enable:True
+@@ -39,11 +57,21 @@ gcode:
+     
+     BED_MESH_CLEAR                 # Unloading net beds
+     {% set t = printer.save_variables.variables.box_modify_t0|int %}
++    # zr-fixes: preheat the print's first tool in its dock while T0 homes and probes, so the
++    # pickup after the mesh doesn't wait a full heat-up. Physical tool through the slot
++    # mapping; not when it is T0 itself (T0 probes at 140 C). Only to a standby 140 C
++    # (it sits 3-6 min in the dock); the M109 after the pickup heats it the rest of the way.
++    {% set first_tool = printer.save_variables.variables['box_modify_t%d' % INITIAL_TOOL]|default(INITIAL_TOOL)|int %}
+     SAVE_VARIABLE VARIABLE=box_modify_t0  value=0
+     M140 S{BED}
++    {% if 0 < first_tool < printer.save_variables.variables.thr_number|int %}
++        SET_HEATER_TEMPERATURE HEATER=extruder{first_tool} TARGET={[140, EXTRUDER]|min}
++    {% endif %}
+     M109 S{140} T0
+     G28 
+     M190 S{BED}
++    # zr-fixes: let the plate heat through before probing (temperature is read at macro start)
++    _BED_SETTLE TARGET={BED} START={printer.heater_bed.temperature}
+     {% if adaptive_mesh_enable == True %}                              
+         {% if adaptive_mesh == True %}
+             # M118 adaptive_mesh:{adaptive_mesh}

@@ -1,0 +1,144 @@
+Live Z adjustment stays with its tool; "Save Z offset" saves only the adjustment
+
+1. Every tool change sets the tool's stored offset again, so a Z adjustment made during a
+print (the Z buttons of Fluidd or the screen) was lost at the next change. z_adjust.cfg notes
+it for the mounted tool and adds it whenever that tool comes back, until the next print
+starts.
+2. Z_OFFSET_APPLY_PROBE ("Save Z offset") takes the whole current offset. With T1-T3 mounted
+that includes the tool's own offset, which then shifted all tools. Now only the adjustment is
+saved. It still applies to all tools, because the probe's z_offset does. If the tools have
+different adjustments it refuses; TOOL=n picks one.
+3. Z_OFFSET_APPLY_ENDSTOP, which Fluidd offers too, is blocked: Z homes at the bottom endstop
+here, so it would change position_endstop.
+
+Files: macros.cfg printer.cfg z_adjust.cfg
+Apply in ~/printer_data/config:  patch -p1 < 24-z-adjust.patch
+
+diff --git a/macros.cfg b/macros.cfg
+index 69daf33..d3afe3e 100644
+--- a/macros.cfg
++++ b/macros.cfg
+@@ -34,6 +34,8 @@ gcode:
+     {% set BED = params.BED|int %}
+     {% set EXTRUDER = params.EXTRUDER|int %}
+     {% set INITIAL_TOOL = params.INITIAL_TOOL|int %}
++    # zr-fixes: live Z adjustments (z_adjust.cfg) last for one print
++    _Z_LIVE RESET=1
+     {% if params.MESH_MIN_X is defined and params.MESH_MIN_Y is defined and params.MESH_MAX_X is defined and params.MESH_MAX_Y is defined and params.PROBE_COUNT_X is defined and params.PROBE_COUNT_Y is defined %}
+         {% set MESH_MIN_X = params.MESH_MIN_X|float %}
+         {% set MESH_MIN_Y = params.MESH_MIN_Y|float %}
+diff --git a/printer.cfg b/printer.cfg
+index df5fae2..520c8e8 100644
+--- a/printer.cfg
++++ b/printer.cfg
+@@ -13,6 +13,7 @@
+ [include load_cell.cfg]
+ [include offset_calibrate.cfg]
+ [include change_macros.cfg]
++[include z_adjust.cfg]    # zr-fixes: live Z adjustment per tool, safe Save Z offset (overrides _OFFSET_SET)
+ [include fz-wipe-nozzle.cfg]
+ [include test_macro.cfg]
+ [include zru-s.cfg]
+diff --git a/z_adjust.cfg b/z_adjust.cfg
+new file mode 100644
+index 0000000..8188223
+--- /dev/null
++++ b/z_adjust.cfg
+@@ -0,0 +1,97 @@
++# zr-fixes (not a vendor file): live Z adjustment per tool, and a safe "Save Z offset".
++#
++# Vendor problem 1: every tool change, resume and spare-tool swap sets the tool's stored
++#   offset (tN_offset) again, so a Z adjustment made during a print was lost there.
++# Vendor problem 2: "Save Z offset" (Z_OFFSET_APPLY_PROBE) takes the whole current Z offset.
++#   With T1-T3 mounted that includes the tool's own tN_offset, which then shifts all tools.
++#
++# Now: SET_GCODE_OFFSET Z_ADJUST=... (the Z buttons in Fluidd and HelixScreen) is also noted
++# for the mounted tool, and _OFFSET_SET adds it whenever that tool is picked up again.
++# Saving uses only the noted value. START_PRINT (macros.cfg) clears the notes; so does a
++# Klipper restart. Absolute offsets (Z=...) pass through unchanged and change no note.
++#
++# Included after change_macros.cfg in printer.cfg: _OFFSET_SET below replaces the vendor's.
++# It is the vendor code with only "live" added. After a vendor update, compare the two.
++
++[gcode_macro _Z_LIVE]
++description: Show the live Z adjustment of each tool (RESET=1 clears them)
++variable_t0: 0.0
++variable_t1: 0.0
++variable_t2: 0.0
++variable_t3: 0.0
++gcode:
++    {% if params.RESET|default(0)|int == 1 %}
++        {% for n in range(4) %}
++            SET_GCODE_VARIABLE MACRO=_Z_LIVE VARIABLE=t{n} VALUE=0.0
++        {% endfor %}
++    {% else %}
++        RESPOND MSG="Live Z adjustment: T0 {'%.3f' % t0}, T1 {'%.3f' % t1}, T2 {'%.3f' % t2}, T3 {'%.3f' % t3}"
++    {% endif %}
++
++[gcode_macro SET_GCODE_OFFSET]
++description: Set a virtual offset to g-code positions (zr-fixes: notes Z_ADJUST per tool)
++rename_existing: _SET_GCODE_OFFSET_BASE
++gcode:
++    _SET_GCODE_OFFSET_BASE {rawparams}
++    {% set tool = printer.save_variables.variables.current_extruder|int %}
++    # As in Klipper, Z wins when both Z and Z_ADJUST are given
++    {% if params.Z_ADJUST is defined and params.Z is not defined and 0 <= tool <= 3 %}
++        {% set live = printer['gcode_macro _Z_LIVE']['t%d' % tool] + params.Z_ADJUST|float %}
++        SET_GCODE_VARIABLE MACRO=_Z_LIVE VARIABLE=t{tool} VALUE={'%.4f' % live}
++    {% endif %}
++
++[gcode_macro _OFFSET_SET]
++gcode:
++    {% if "xy" not in printer.toolhead.homed_axes or retry == 1 %}
++        G28 X Y
++    {% endif %}
++    {% set tool = printer.save_variables.variables.current_extruder %}
++    {% if tool == 0 %}
++        {% set offset_x, offset_y, offset_z = printer.save_variables.variables.t0_offset %}
++    {% elif tool == 1 %}
++        {% set offset_x, offset_y, offset_z = printer.save_variables.variables.t1_offset %}
++    {% elif tool == 2 %}
++        {% set offset_x, offset_y, offset_z = printer.save_variables.variables.t2_offset %}
++    {% elif tool == 3 %}
++        {% set offset_x, offset_y, offset_z = printer.save_variables.variables.t3_offset %}
++    {% endif %}
++    {% if tool != 99 %}
++        {% set live = printer['gcode_macro _Z_LIVE']['t%d' % tool] %}
++        SET_GCODE_OFFSET X={offset_x} Y={offset_y} Z={offset_z + live} move=1
++    {% endif %}
++
++[gcode_macro Z_OFFSET_APPLY_PROBE]
++description: Save the live Z adjustment to the probe's z_offset, for all tools (TOOL=n picks one)
++rename_existing: _Z_OFFSET_APPLY_PROBE_BASE
++gcode:
++    {% set z = printer['gcode_macro _Z_LIVE'] %}
++    {% set all = [z.t0, z.t1, z.t2, z.t3] %}
++    {% set used = all|select('ne', 0.0)|list %}
++    {% set text = "T0 %.3f, T1 %.3f, T2 %.3f, T3 %.3f" % (z.t0, z.t1, z.t2, z.t3) %}
++    {% if params.TOOL is defined %}
++        {% if params.TOOL not in ['0', '1', '2', '3'] %}
++            {action_raise_error("Z_OFFSET_APPLY_PROBE: TOOL must be 0 to 3")}
++        {% endif %}
++        {% set save = all[params.TOOL|int] %}
++    {% elif used|unique|list|length > 1 %}
++        {action_raise_error("Z offset not saved: the tools have different adjustments (%s). One saved value shifts all tools. Send Z_OFFSET_APPLY_PROBE TOOL=n to use the value of tool n." % text)}
++    {% else %}
++        {% set save = used|first|default(0.0) %}
++    {% endif %}
++    {% if save == 0 %}
++        RESPOND MSG="Z offset: no live adjustment to save ({text})"
++    {% else %}
++        # The base command reads the current offset: set it to the adjustment alone for that
++        # moment. No move in between, and the offset is put back afterwards.
++        {% set before = printer.gcode_move.homing_origin.z %}
++        _SET_GCODE_OFFSET_BASE Z={save}
++        _Z_OFFSET_APPLY_PROBE_BASE
++        _SET_GCODE_OFFSET_BASE Z={before}
++        RESPOND MSG="Z adjustment {'%+.3f' % save} mm goes to the probe and applies to all tools after SAVE_CONFIG and the restart"
++    {% endif %}
++
++[gcode_macro Z_OFFSET_APPLY_ENDSTOP]
++description: Blocked on this printer, use Z_OFFSET_APPLY_PROBE
++rename_existing: _Z_OFFSET_APPLY_ENDSTOP_BASE
++gcode:
++    {action_raise_error("Z offset not saved: Z homes at the bottom endstop here, so this would change the Z travel (position_endstop). Use Z_OFFSET_APPLY_PROBE.")}

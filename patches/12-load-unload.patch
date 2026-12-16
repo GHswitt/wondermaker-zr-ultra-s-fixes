@@ -1,19 +1,26 @@
-LOAD_FILAMENT / UNLOAD_FILAMENT: any tool, any temperature
+LOAD_FILAMENT / UNLOAD_FILAMENT: any tool, any temperature, outside the bed
 
 T defaults to the tool on the carriage (was always T0); a docked tool is picked up for
 the operation and the carriage is restored afterwards. TEMP defaults to the heater's
 current target if it is at least 180 C, else 220 (was always 220). The extruder motor
 switched off afterwards is the tool's own (the vendor code named the previously active
-one). Needs patch 11 (the macros live in led_status.cfg).
+one).
+Both extruded over the plate. Now LOAD_FILAMENT purges at X-13 Y80, then cools to 160 C
+with the part fan and wipes the nozzle, like the vendor's EXTRUDE_FILAMENT;
+UNLOAD_FILAMENT works at X-13 Y232 like RETRACT_FILAMENT. The carriage moves X first,
+then Y along the edge, so it never crosses the plate.
+The marker macro _ZR_LOAD_UNLOAD_MOUNTS_TOOL tells a screen program that these versions are
+installed; HelixScreen offers per-tool Load/Unload only with it.
+Needs patches 03, 07, 09, 11 (same lines).
 
 Files: led_status.cfg
-Apply in ~/printer_data/config:  patch -p1 < 12-load-unload-any-tool.patch
+Apply in ~/printer_data/config:  patch -p1 < 12-load-unload.patch
 
 diff --git a/led_status.cfg b/led_status.cfg
-index 3ef5302..39042a3 100644
+index 5b0ac29..1b3e8fa 100644
 --- a/led_status.cfg
 +++ b/led_status.cfg
-@@ -190,17 +190,25 @@ gcode:
+@@ -230,17 +230,30 @@ gcode:
      {% if led %}_TOOL_LED T={T} COLOR=red{% endif %}
  
  [gcode_macro LOAD_FILAMENT]
@@ -30,7 +37,7 @@ index 3ef5302..39042a3 100644
 +    {% set T = params.T|default(cur)|int %}
 +    {% if T < 0 or T > 3 %}
 +        {action_raise_error("LOAD_FILAMENT: no tool mounted. Mount a tool or give T=0..3")}
-     {% endif %}
++    {% endif %}
 +    {% set heater = 'extruder' if T == 0 else 'extruder%d' % T %}
 +    {% set target = printer[heater].target|int %}
 +    {% set TEMP = params.TEMP|default(target if target >= 180 else 220)|int %}
@@ -38,16 +45,28 @@ index 3ef5302..39042a3 100644
 +    {% if T != cur %}
 +        # Physical tool T: _CHANGE_TOOL, not the slot macro T{T} (spare-tool remap)
 +        _CHANGE_TOOL T={T}
-+    {% endif %}
+     {% endif %}
 +    ACTIVATE_EXTRUDER EXTRUDER={heater}
++    # Purge where the vendor's EXTRUDE_FILAMENT does, outside the bed: X first along the
++    # current lane, then Y at X-13, so the carriage never crosses the plate diagonally
++    G90
++    G1 X-13 F6000
++    G1 Y80 F6000
      {% if led %}_TOOL_LED T={T} COLOR=orange{% endif %}
 -    M109 S220 T{T}
 +    M109 S{TEMP} T{T}
      {% if led %}_TOOL_LED T={T} COLOR=purple{% endif %}
      M83
      G92 E0
-@@ -210,21 +218,37 @@ gcode:
+@@ -248,23 +261,48 @@ gcode:
+     G1 E{extrude_length} F400
+     G90
      M400
++    # As the vendor's EXTRUDE_FILAMENT: cool to 160 with the part fan, then wipe
++    M106 S255
++    M109 S160 T{T}
++    M106 S0
++    WIPE_NOZZLE
      {% if led %}_TOOL_LED T={T} COLOR=blue{% endif %}
      M104 S0 T{T}
 -    SET_STEPPER_ENABLE STEPPER={printer.toolhead.extruder} ENABLE=0
@@ -76,7 +95,7 @@ index 3ef5302..39042a3 100644
 +    {% set T = params.T|default(cur)|int %}
 +    {% if T < 0 or T > 3 %}
 +        {action_raise_error("UNLOAD_FILAMENT: no tool mounted. Mount a tool or give T=0..3")}
-+    {% endif %}
+     {% endif %}
 +    {% set heater = 'extruder' if T == 0 else 'extruder%d' % T %}
 +    {% set target = printer[heater].target|int %}
 +    {% set TEMP = params.TEMP|default(target if target >= 180 else 220)|int %}
@@ -84,15 +103,19 @@ index 3ef5302..39042a3 100644
 +    {% if T != cur %}
 +        # Physical tool T: _CHANGE_TOOL, not the slot macro T{T} (spare-tool remap)
 +        _CHANGE_TOOL T={T}
-     {% endif %}
++    {% endif %}
 +    ACTIVATE_EXTRUDER EXTRUDER={heater}
++    # Where the vendor's RETRACT_FILAMENT unloads, outside the bed (same path as LOAD_FILAMENT)
++    G90
++    G1 X-13 F6000
++    G1 Y232 F6000
      {% if led %}_TOOL_LED T={T} COLOR=orange{% endif %}
 -    M109 S220 T{T}
 +    M109 S{TEMP} T{T}
      {% if led %}_TOOL_LED T={T} COLOR=purple{% endif %}
      M83
      G92 E0
-@@ -235,4 +259,12 @@ gcode:
+@@ -275,4 +313,22 @@ gcode:
      M400
      {% if led %}_TOOL_LED T={T} COLOR=red{% endif %}
      M104 S0 T{T}
@@ -106,3 +129,13 @@ index 3ef5302..39042a3 100644
 +            PARK_CURRENT_TOOL
 +        {% endif %}
 +    {% endif %}
++
++# zr-fixes: marker for HelixScreen's WonderMaker ZR provider (2026-12-11). Its presence
++# says that LOAD_FILAMENT / UNLOAD_FILAMENT T=n above mount the tool themselves, work
++# outside the bed and restore the carriage; the vendor versions heat and move filament
++# wherever the tool stands (in its dock or over the plate), so without the marker the
++# screen offers no per-tool Load/Unload. Called by hand it only prints this.
++[gcode_macro _ZR_LOAD_UNLOAD_MOUNTS_TOOL]
++description: Marker: LOAD_FILAMENT / UNLOAD_FILAMENT T=n mount the tool themselves
++gcode:
++    RESPOND MSG="LOAD_FILAMENT / UNLOAD_FILAMENT T=n mount the tool themselves"

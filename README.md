@@ -12,8 +12,8 @@ Every fix is available in three forms:
 - as the **whole config file** with all fixes applied, in [`config/`](config/);
 - through **[`install.sh`](install.sh)**, which installs or removes all fixes together.
 
-Two fixes differ: 20 is a systemd file that you install by hand, and 23 patches a Klipper module
-instead of the configuration.
+Two exceptions: fix 20 is a systemd file that you install by hand, and fix 09 has a second, optional
+patch for a Klipper module.
 
 > Not affiliated with WonderMaker. Use at your own risk. These changes modify the vendor's
 > macros for tool changes, pause/resume and heaters. Back up first (see below), and watch the
@@ -24,10 +24,10 @@ instead of the configuration.
 | Path | What |
 |---|---|
 | [`patches/`](patches/) | One patch per fix, numbered in the order they build on each other |
-| [`config/`](config/) | The resulting config files (vendor files with all fixes, plus three new files) |
-| [`klipper/extras/zr_case_light.py`](klipper/extras/zr_case_light.py) | Klipper module for the case light (fixes 07, 18) |
-| [`klipper/patches/23-runout-message.patch`](klipper/patches/23-runout-message.patch) | Patch for the vendor's `filament_switch_sensor.py` (fix 23) |
-| [`system/99-zr-case-light.rules`](system/99-zr-case-light.rules) | udev rule for the case light (fixes 07, 18) |
+| [`config/`](config/) | The resulting config files (vendor files with all fixes, plus five new files) |
+| [`klipper/extras/zr_case_light.py`](klipper/extras/zr_case_light.py) | Klipper module for the case light (fix 07) |
+| [`klipper/patches/09-runout-message.patch`](klipper/patches/09-runout-message.patch) | Patch for the vendor's `filament_switch_sensor.py` (fix 09) |
+| [`system/99-zr-case-light.rules`](system/99-zr-case-light.rules) | udev rule for the case light (fix 07) |
 | [`system/klipper.service.d/zr-wait-can0.conf`](system/klipper.service.d/zr-wait-can0.conf) | systemd override: Klipper starts at boot without the vendor touchscreen program (fix 20) |
 | [`helixscreen/plugins/spare-tool/`](helixscreen/plugins/spare-tool/) | [HelixScreen plugin](#helixscreen-plugin-spare-tools) to choose spare tools on the touchscreen (for fix 09) |
 | [`install.sh`](install.sh) | Install or remove all fixes over SSH |
@@ -104,7 +104,8 @@ What the installer does:
 4. Keeps the current files on the printer in `~/zr-fixes-backup/<date>-<time>/`, and on your PC
    in `work/`.
 5. Uploads the changed and new config files (`case_light.cfg`, `tool_swap.cfg`,
-   `led_status.cfg`), installs `zr_case_light.py` into `~/klipper/klippy/extras/` and the udev
+   `led_status.cfg`, `z_adjust.cfg`, `extruder_cal.cfg`) and `zr-fixes-version.txt` with the
+   installed version, installs `zr_case_light.py` into `~/klipper/klippy/extras/` and the udev
    rule into `/etc/udev/rules.d/`, and patches `filament_switch_sensor.py` in the same `extras`
    folder. When removing, it deletes the added files and restores the vendor's module.
 6. Restarts Klipper and waits until it reports `ready`.
@@ -113,8 +114,18 @@ Your calibration is untouched: the SAVE_CONFIG block of `printer.cfg` (input sha
 offset, meshes), `saved_variables.cfg` (tool offsets, dock positions) and the CAN UUIDs in
 `wm_zru_*.cfg`.
 
-To update from an earlier version of this repository, run `git pull`, then `./install.sh
-<printer-ip> --remove`, then `./install.sh <printer-ip>`.
+**To update to a newer version of this repository,** remove the fixes with the version that
+installed them, then install the new ones:
+
+```bash
+bash install.sh <printer-ip> --remove
+git pull
+./install.sh <printer-ip>
+```
+
+Already pulled? The installer then stops, changes nothing and shows the commands to go back to the
+old version for the removal. Everything installed before version 2 is `v1` (`git checkout v1`, or
+[download it](https://github.com/GHswitt/wondermaker-zr-ultra-s-fixes/tree/v1)).
 
 All or nothing on purpose: the installer has no per-fix selection. To pick single fixes, apply
 their patches by hand (next section).
@@ -141,8 +152,9 @@ patch -p1 --dry-run < 01-tool-change-return.patch   # check first
 patch -p1 < 01-tool-change-return.patch
 ```
 
-Then restart Klipper (`RESTART` in the console, or `sudo systemctl restart klipper` for fix 07).
-To take a patch out again: `patch -p1 -R < <file>`.
+Then restart Klipper (`RESTART` in the console, or `sudo systemctl restart klipper` for fix 07). To
+take a patch out again: `patch -p1 -R < <file>`, with the same file you applied. `patch` may leave
+a `macros.cfg.orig` behind; you can delete it.
 
 Most patches apply alone to the vendor files. These need earlier ones, because they change the
 same lines:
@@ -150,21 +162,15 @@ same lines:
 | Patch | Needs |
 |---|---|
 | 09 tool swap / spare tool | 03, 07 |
-| 11 LED status colors | 09 (and so 03, 07) |
-| 12 load/unload any tool | 11 |
-| 13 load/unload outside the bed | 12 |
-| 14 PRINT_END once per print | 11 |
-| 15 LEDs follow the filament switches | 11 |
-| 17 marker for screen programs | 12, 13 |
-| 18 case light on after power-on | 07 |
-| 19 preheat only to 140 °C | 10 |
-| 22 swapping back keeps the slots apart | 09 |
+| 11 LED status colors | 03, 07, 09 |
+| 12 load/unload | 03, 07, 09, 11 |
+| 14 print end | 03, 07, 09, 11 |
 
 The files in [`config/`](config/) are the vendor files with all patches applied. Use them to
 read the result or to compare with your files. Don't copy `printer.cfg` over yours: this copy
 has no SAVE_CONFIG block, and that block holds your printer's calibration.
 
-Fixes 07 and 18 (case light) need the module and the udev rule as well:
+Fix 07 (case light) needs the module and the udev rule as well:
 
 ```bash
 scp klipper/extras/zr_case_light.py t13dp@<printer-ip>:klipper/klippy/extras/
@@ -176,11 +182,12 @@ The rule takes effect at the next boot. For this boot, run `echo 76 | sudo tee
 /sys/class/gpio/export` if `/sys/class/gpio/gpio76` doesn't exist yet, then `sudo chown t13dp
 /sys/class/gpio/gpio76/direction /sys/class/gpio/gpio76/value`.
 
-Fix 23 goes into Klipper's `extras` folder and needs a restart of the Klipper service:
+The second patch of fix 09 (runout message) goes into Klipper's `extras` folder and needs a restart
+of the Klipper service:
 
 ```bash
 cd ~/klipper/klippy/extras
-patch -p1 < 23-runout-message.patch
+patch -p1 < 09-runout-message.patch
 sudo systemctl restart klipper
 ```
 
@@ -189,28 +196,26 @@ sudo systemctl restart klipper
 | # | Fix | Kind | Files |
 |---|---|---|---|
 | 01 | [Tool change returns at the slicer's speed](#01-tool-change-returns-at-the-slicers-speed) | bug | `change_macros.cfg` |
-| 02 | [Idle timeout switches off bed and chamber](#02-idle-timeout-switches-off-bed-and-chamber) | bug | `printer.cfg` |
+| 02 | [Heater safety: idle timeout, open thermistor](#02-heater-safety-idle-timeout-open-thermistor) | bug, safety | `printer.cfg` |
 | 03 | [RESUME primes the retracted filament](#03-resume-primes-the-retracted-filament) | bug | `macros.cfg` |
 | 04 | [Mainboard fan kick-start, 70 %](#04-mainboard-fan-kick-start-70-) | bug | `printer.cfg` |
-| 05 | [Heaters detect an open thermistor](#05-heaters-detect-an-open-thermistor) | safety | `printer.cfg` |
 | 06 | [Gentler tool lock motor](#06-gentler-tool-lock-motor) | reliability | `change_extruder.cfg` |
-| 07 | [Case light commands](#07-case-light-commands) | feature | `case_light.cfg`, `printer.cfg`, module, udev rule |
-| 08 | [Bed drops 50 mm at print end](#08-bed-drops-50-mm-at-print-end) | comfort | `macros.cfg` |
-| 09 | [Tool swap during a pause, spare tool on runout](#09-tool-swap-during-a-pause-spare-tool-on-runout) | feature | `macros.cfg`, `printer.cfg`, `tool_swap.cfg` |
-| 10 | [Preheat the first tool during probing](#10-preheat-the-first-tool-during-probing) | speed | `macros.cfg` |
+| 07 | [Case light commands, light on after power-on](#07-case-light-commands-light-on-after-power-on) | feature | `case_light.cfg`, `printer.cfg`, module, udev rule |
+| 09 | [Tool swap during a pause, spare tool on runout](#09-tool-swap-during-a-pause-spare-tool-on-runout) | feature | `macros.cfg`, `printer.cfg`, `tool_swap.cfg`, Klipper module `filament_switch_sensor.py` |
+| 10 | [Print start: preheat the first tool, let the bed heat through](#10-print-start-preheat-the-first-tool-let-the-bed-heat-through) | speed, first layer | `macros.cfg` |
 | 11 | [Toolhead LED status colors](#11-toolhead-led-status-colors) | feature | `led_status.cfg`, `macros.cfg`, `printer.cfg`, `tool_swap.cfg` |
-| 12 | [Load/unload any tool, any temperature](#12-loadunload-any-tool-any-temperature) | feature | `led_status.cfg` |
-| 13 | [Load/unload outside the bed](#13-loadunload-outside-the-bed) | bug | `led_status.cfg` |
-| 14 | [PRINT_END once per print, callable from the slicer](#14-print_end-once-per-print-callable-from-the-slicer) | bug | `macros.cfg` |
-| 15 | [LEDs follow the filament switches](#15-leds-follow-the-filament-switches) | feature | `led_status.cfg` |
-| 16 | [Z offset calibration with T0](#16-z-offset-calibration-with-t0) | bug | `macros.cfg` |
-| 17 | [Marker for screen programs: load/unload mount the tool](#17-marker-for-screen-programs-loadunload-mount-the-tool) | feature | `led_status.cfg` |
-| 18 | [Case light on after power-on](#18-case-light-on-after-power-on) | comfort | `case_light.cfg`, module, udev rule |
-| 19 | [Preheat the first tool only to 140 °C](#19-preheat-the-first-tool-only-to-140-c) | comfort | `macros.cfg` |
+| 12 | [Load/unload any tool, outside the bed](#12-loadunload-any-tool-outside-the-bed) | feature, bug | `led_status.cfg` |
+| 14 | [Print end: once per print, callable from the slicer, bed drops 50 mm](#14-print-end-once-per-print-callable-from-the-slicer-bed-drops-50-mm) | bug, comfort | `macros.cfg` |
+| 16 | [Calibration: leveling homes Z, Z offset with T0](#16-calibration-leveling-homes-z-z-offset-with-t0) | bug | `macros.cfg` |
 | 20 | [Klipper starts at boot without the vendor touchscreen program](#20-klipper-starts-at-boot-without-the-vendor-touchscreen-program) | only for another screen program | systemd override (not in `install.sh`) |
-| 21 | [Bed leveling always homes Z](#21-bed-leveling-always-homes-z) | bug | `macros.cfg` |
-| 22 | [Swapping back to the first tool keeps the slots apart](#22-swapping-back-to-the-first-tool-keeps-the-slots-apart) | bug in fix 09 | `macros.cfg` |
-| 23 | [Runout message fits when a spare takes over](#23-runout-message-fits-when-a-spare-takes-over) | bug | Klipper module `filament_switch_sensor.py` |
+| 24 | [Z adjustment stays with its tool, safe "Save Z offset"](#24-z-adjustment-stays-with-its-tool-safe-save-z-offset) | bug | `z_adjust.cfg`, `macros.cfg`, `printer.cfg` |
+| 25 | [Guided extruder test](#25-guided-extruder-test) | feature | `extruder_cal.cfg`, `printer.cfg` |
+
+The gaps are fixes of version 1 that are now part of another one:
+
+| Version 1 | 05 | 08 | 13, 17 | 15 | 18 | 19 | 21 | 22, 23 |
+|---|---|---|---|---|---|---|---|---|
+| now in | 02 | 14 | 12 | 11 | 07 | 10 | 16 | 09 |
 
 ### 01 Tool change returns at the slicer's speed
 
@@ -225,14 +230,22 @@ and feed rate, only once per change (also after the vendor's automatic retry) an
 successful lock. After a failed change the head stays at the docks, and the vendor's retry or
 pause runs as before.
 
-### 02 Idle timeout switches off bed and chamber
+### 02 Heater safety: idle timeout, open thermistor
 
-**Problem.** `[idle_timeout]` switched off only the four hotends. A bed or chamber heater
-switched on outside a print (manual preheat, aborted start) stayed on indefinitely.
+**Idle timeout, problem.** `[idle_timeout]` switched off only the four hotends. A bed or chamber
+heater switched on outside a print (manual preheat, aborted start) stayed on indefinitely.
 
 **Fix.** After the 10-minute idle timeout the bed (`M140 S0`) and the chamber heater are
 switched off as well, except while a print is paused. During a pause both stay on with no time
 limit, so the print stays stuck to the bed. `RESUME` reheats the bed but not the chamber.
+
+**Open thermistor, problem.** `min_temp: -100` on the four hotends and the bed. An open (broken or
+unplugged) thermistor reads about -99.6 °C, inside that range. Only `verify_heater` noticed it: on
+a cold start after up to 30 s at full power.
+
+**Fix.** `min_temp: 0`: Klipper shuts down at once when a sensor reads below 0 °C. Side effect:
+Klipper refuses to start in a room below freezing. The chamber keeps the vendor's
+`min_temp: -20`, which already catches an open sensor.
 
 ### 03 RESUME primes the retracted filament
 
@@ -259,16 +272,6 @@ Result so far: no `otpw` warnings in the first prints after the change, against 
 hour before. To watch the driver yourself: `DUMP_TMC STEPPER=stepper_z` (look for `otpw` in
 `DRV_STATUS`), or count `otpw` lines for `stepper_z` in `klippy.log`.
 
-### 05 Heaters detect an open thermistor
-
-**Problem.** `min_temp: -100` on the four hotends and the bed. An open (broken or unplugged)
-thermistor reads about -99.6 °C, inside that range. Only `verify_heater` noticed it: on a cold
-start after up to 30 s at full power.
-
-**Fix.** `min_temp: 0`: Klipper shuts down at once when a sensor reads below 0 °C. Side effect:
-Klipper refuses to start in a room below freezing. The chamber keeps the vendor's
-`min_temp: -20`, which already catches an open sensor.
-
 ### 06 Gentler tool lock motor
 
 **Problem.** The motor that turns the tool lock (a small geared stepper, BH-35BYJ26 24 V) was
@@ -287,7 +290,7 @@ patch.
 Side note: the vendor's retry messages are off by one. `retry 1` and `retry 2` always appear
 together and mean one thing: the first turn didn't close the lock.
 
-### 07 Case light commands
+### 07 Case light commands, light on after power-on
 
 The case light hangs on GPIO 76 of the host board. Only the touchscreen program switches it.
 This adds three Klipper commands, usable from Fluidd, macros and the slicer:
@@ -305,19 +308,19 @@ Three parts:
 
 - the module [`zr_case_light.py`](klipper/extras/zr_case_light.py) in `~/klipper/klippy/extras/`;
 - the udev rule [`99-zr-case-light.rules`](system/99-zr-case-light.rules). It exports the GPIO
-  at boot (since fix 18; before, only the vendor touchscreen program did, from its main screen)
-  and hands it to the user Klipper runs as (`t13dp`);
+  at boot (otherwise only the vendor touchscreen program does, from its main screen) and hands
+  it to the user Klipper runs as (`t13dp`);
 - `case_light.cfg` (`[zr_case_light]`), included from `printer.cfg`.
 
 The touchscreen's own light button doesn't learn about changes made from Klipper. A Klipper
 update may remove the module: run the installer again.
 
-### 08 Bed drops 50 mm at print end
-
-`PRINT_END` and `CANCEL_PRINT` lowered the bed only 10 mm. Now they lower it 50 mm, still capped
-at the bottom endstop (Z 300), which makes it easier to take the print out. The touchscreen
-program sends `PRINT_END` itself after a print (the slicer's end G-code has it commented out),
-so this can only be changed in the macro. To call it from the slicer instead, see fix 14.
+**On after power-on.** After boot GPIO 76 is not driven, so the light stayed off until someone
+pressed the button. With `power_on_state: on` in `case_light.cfg` the module waits for the GPIO
+once Klipper is ready (up to 5 minutes; export and the udev rule can come after Klipper's start)
+and switches the light on, but only while nothing has switched it since boot. So a Klipper
+restart after you switched the light off leaves it off. `power_on_state: off` or `keep` (the
+default) leave it dark. This also works without the vendor touchscreen program.
 
 ### 09 Tool swap during a pause, spare tool on runout
 
@@ -331,6 +334,10 @@ print position. If another tool is on the carriage at `RESUME`, the print contin
 - every slot mapped to the old tool moves to the new one;
 - the new tool takes over the old tool's temperature and pressure advance;
 - it is purged (30 mm at the vendor's purge spot) and returns with its own offsets.
+
+If you swap back in a later pause, the tool you put away keeps its own slot as long as it has
+filament, so a print that uses both slots goes on with the right tools. Its heater stays off until
+the slicer's next change to it.
 
 `RESUME` refuses to run with no tool on the carriage or a cold active tool.
 
@@ -353,16 +360,41 @@ its sensors are ignored, so you can pull out the empty spool's filament mid-prin
 `tool_swap.cfg` is included last and overrides the runout handlers of `hub.cfg`
 (`path_0`-`path_3`) and of `extruderN.cfg` (`delayed_pauseN`).
 
-### 10 Preheat the first tool during probing
+**Runout message.** On a runout the vendor's `filament_switch_sensor.py` says "Click OK, reload
+filament until blue light is on, push until resistance is felt, then resume" (`ZRU-M002` for
+toolhead 1), also when a spare takes over and there is nothing to reload. The second patch,
+[`09-runout-message.patch`](klipper/patches/09-runout-message.patch), changes it to "Toolhead 1 ran
+out, switching to spare toolhead 3" in that case. In every other case the vendor's message still
+shows. Like the vendor's messages, it counts toolheads from 1. A firmware update may bring the
+vendor's file back; that does no harm, and `install.sh` patches it again.
 
-**Problem.** `START_PRINT` homes and probes the bed with T0, and heats the print's first tool
-only after the mesh and the tool pickup. If the print starts on T1-T3, `M109` then waits for a
-full heat-up of 30-60 s.
+### 10 Print start: preheat the first tool, let the bed heat through
+
+**First tool, problem.** `START_PRINT` homes and probes the bed with T0, and heats the print's
+first tool only after the mesh and the tool pickup. If the print starts on T1-T3, `M109` then waits
+for a full heat-up of 30-60 s.
 
 **Fix.** Right after the bed starts heating, the print's first tool (through the slot mapping)
-starts heating in its dock while T0 homes and probes. Not when the first tool is T0 itself,
-which probes at 140 °C. Any ooze from the dock is cleared by the purge line. Fix 19 lowers
-the preheat to a standby 140 °C.
+heats in its dock to a standby 140 °C (or the print temperature, if that is lower) while T0 homes
+and probes. The `M109` after the pickup heats it the rest of the way. Not when the first tool is T0
+itself. Only to 140 °C, because the tool waits 2.9-6.1 minutes (median 4.5 over 12 prints here).
+
+**Bed, problem.** The bed sensor reaches the target before the plate does, and the plate still bends
+while it heats through. The mesh was measured right then.
+
+**Fix.** `START_PRINT` waits before the mesh, 3 seconds for every degree the bed had to heat:
+
+| Bed | Wait |
+|---|---|
+| 22 → 55 °C | 99 s |
+| 20 → 80 °C | 180 s |
+| 40 → 55 °C | 45 s |
+| already warm | none |
+
+The console shows the time left. 3 s is a starting value, not a measured optimum: change
+`variable_seconds_per_degree` in `[gcode_macro _BED_SETTLE]` (`macros.cfg`), or set it to 0 to turn
+the wait off. The idea comes from
+[ducati1198/WM_Ultra_Vanilla_Klipper](https://github.com/ducati1198/WM_Ultra_Vanilla_Klipper).
 
 ### 11 Toolhead LED status colors
 
@@ -375,7 +407,10 @@ The vendor uses each tool's RGB LED only for blue (filament present), red (empty
 | purple | feeding, purging or pulling back |
 | blue | loaded |
 | red | empty: pull the filament out, or load |
-| green | the active tool while printing or paused |
+| green | the active tool while printing or paused, if it has filament |
+
+An empty tool stays red even when it is active. That is normal for an empty T0 at every print
+start: the printer homes and probes with T0, also when the print doesn't use it.
 
 Colors are set only when the tool is on the carriage. `PRINT_END` and `CANCEL_PRINT` set the
 green tool back to blue or red. After a spare switch (fix 09) the empty tool shows red. The
@@ -388,10 +423,18 @@ redefined `_RGB_LOAD` keeps the active tool green.
 `_FILAMENT_INSERTED`). The vendor code is copied unchanged apart from the LED lines. After a
 vendor update, compare the originals with these copies.
 
+**Without the vendor touchscreen program** (another screen program, or the program stopped),
+nothing would set the LEDs at startup or when a filament switch changes, because after a tool
+change the switches of the docked tools are disabled. `_LED_WATCH` polls the four toolhead filament
+switches every 2 seconds (about 1 ms on the host). At Klipper start it sets every LED; afterwards
+only the LED of a tool whose switch changed. A color a macro set (orange, purple, red after an
+unload) stays until that tool's switch changes. With the vendor program running, both set the same
+colors.
+
 Limit: with the touchscreen's Load button, the touchscreen's own `M109` runs first, so heating
 shows no orange then.
 
-### 12 Load/unload any tool, any temperature
+### 12 Load/unload any tool, outside the bed
 
 `LOAD_FILAMENT` and `UNLOAD_FILAMENT` always used T0 when no `T` was given, and always heated to
 220 °C. Now:
@@ -404,17 +447,20 @@ shows no orange then.
 - The extruder motor switched off afterwards is the tool's own. The vendor code switched off the
   previously active one.
 
-### 13 Load/unload outside the bed
+**Outside the bed.** The vendor's macros extruded wherever the head stood, usually over the plate.
+Now they work where `EXTRUDE_FILAMENT` / `RETRACT_FILAMENT` (the touchscreen's buttons) do.
+`LOAD_FILAMENT` purges at X−13 Y80, cools the nozzle to 160 °C with the part fan and wipes it.
+`UNLOAD_FILAMENT` pulls back at X−13 Y232. The head moves in X first, then in Y along the edge, so
+it never crosses the plate.
 
-**Problem.** `LOAD_FILAMENT` and `UNLOAD_FILAMENT` extruded wherever the head stood, usually over
-the plate.
+**Marker for screen programs.** Both versions have the same names, so a screen program can't tell
+which one it would run. `_ZR_LOAD_UNLOAD_MOUNTS_TOOL` (in `led_status.cfg`) tells it: the macro only
+prints a line when called; what counts is that it exists. HelixScreen's WonderMaker ZR support
+([prestonbrown/helixscreen#2311](https://github.com/prestonbrown/helixscreen/pull/2311)) offers
+per-tool Load/Unload only when it finds the marker. Without it, that screen still swaps and
+parks tools and shows the dock and filament state.
 
-**Fix.** They work where the vendor's `EXTRUDE_FILAMENT` / `RETRACT_FILAMENT` (the touchscreen's
-buttons) do. `LOAD_FILAMENT` purges at X−13 Y80, cools the nozzle to 160 °C with the part fan and
-wipes it. `UNLOAD_FILAMENT` pulls back at X−13 Y232. The head moves in X first, then in Y along the
-edge, so it never crosses the plate.
-
-### 14 PRINT_END once per print, callable from the slicer
+### 14 Print end: once per print, callable from the slicer, bed drops 50 mm
 
 **Problem.** The vendor touchscreen program sends `PRINT_END` after each print; the slicer's end
 G-code has it commented out. A print sent without that program (another screen program, a print
@@ -432,65 +478,31 @@ To call it from the slicer: in OrcaSlicer's printer settings, Machine G-code →
 replace `;PRINT_END` with `PRINT_END`. Files sliced before still end without it when the vendor
 program isn't running.
 
-### 15 LEDs follow the filament switches
+**Bed.** `PRINT_END` and `CANCEL_PRINT` lowered the bed only 10 mm. Now they lower it 50 mm, still
+capped at the bottom endstop (Z 300), which makes it easier to take the print out.
 
-The vendor touchscreen program sets each tool's LED blue or red at startup and when a filament
-switch changes. Without it (another screen program, or the program stopped), the LEDs stay dark
-after a Klipper start. The vendor's insert and runout events don't help: after a tool change the
-switches of the docked tools are disabled.
+### 16 Calibration: leveling homes Z, Z offset with T0
 
-`_LED_WATCH` (in `led_status.cfg`) polls the four toolhead filament switches every 2 seconds
-(about 1 ms on the host). At Klipper start it sets every LED; afterwards only the LED of a tool
-whose switch changed. The active tool stays green while printing or paused. A color a macro set
-(orange, purple, red after an unload) stays until that tool's switch changes. With the vendor
-program running, both set the same colors.
+**Leveling, problem.** `G29`, the leveling that the touchscreen starts, homed only X and Y, and Z
+only if X and Y weren't homed when the macro started. But the first tool change or filament load
+after power-on marks Z as homed at an assumed height of 2-3 mm (`SET_KINEMATIC_POSITION` in
+`_raise_z` / `z_rise`). If you leveled after that, `G29` skipped Z homing and stored the `default`
+mesh in a wrong Z frame. Our first `default` mesh was 0.9 mm off, very likely for this reason.
+Prints with adaptive meshing (the default) are unaffected: `START_PRINT` homes Z itself.
 
-### 16 Z offset calibration with T0
+**Fix.** `G29` runs a full `G28` every time, as `START_PRINT` does. Leveling takes a little longer
+if Z was already homed; the bed now heats during homing. After installing, level once and save:
+the mean of a good `default` mesh is close to that of the adaptive meshes (about -0.8 to
+-0.95 mm here). `BED_MESH_CALIBRATE` sent by hand still trusts the homed state, so run `G28`
+before it.
 
-**Problem.** The probe's `z_offset` belongs to T0: the tool Z offsets in `saved_variables.cfg` are
-measured against it, and Z homing always picks up T0. `PROBE_CALIBRATE` (the paper test) ran
-with whatever tool was on the carriage, so with T1–T3 mounted it stored `z_offset` shifted by
-that tool's Z offset, and every print after it was off by that much.
+**Z offset, problem.** The probe's `z_offset` belongs to T0: the tool Z offsets in
+`saved_variables.cfg` are measured against it, and Z homing always picks up T0. `PROBE_CALIBRATE`
+(the paper test) ran with whatever tool was on the carriage, so with T1–T3 mounted it stored
+`z_offset` shifted by that tool's Z offset, and every print after it was off by that much.
 
 **Fix.** The vendor's `PROBE_CALIBRATE` wrapper picks up T0 first when another tool or none is on
 the carriage.
-
-### 17 Marker for screen programs: load/unload mount the tool
-
-The vendor's `LOAD_FILAMENT` / `UNLOAD_FILAMENT T=n` heat the tool and move filament wherever it
-stands, in its dock or over the plate. With fixes 12 and 13 they fetch a docked tool, work
-outside the bed and put the carriage back. Both versions have the same names, so a screen
-program can't tell which one it would run.
-
-`_ZR_LOAD_UNLOAD_MOUNTS_TOOL` (in `led_status.cfg`) tells it. The macro only prints a line when
-called; what counts is that it exists. HelixScreen's WonderMaker ZR support
-([prestonbrown/helixscreen#2311](https://github.com/prestonbrown/helixscreen/pull/2311)) offers
-per-tool Load/Unload only when it finds the marker. Without it, that screen still swaps and
-parks tools and shows the dock and filament state. Needs fixes 12 and 13.
-
-### 18 Case light on after power-on
-
-**Problem.** After boot GPIO 76 is exported but not driven, so the light stays off until
-someone presses the button. The vendor touchscreen program never switches it at startup: it
-only exports the GPIO (from its main screen) and reads its state.
-
-**Fix.** `power_on_state: on` in `case_light.cfg`. When Klipper is ready, the module waits for
-the GPIO (up to 5 minutes; export and the udev rule can come after Klipper's start) and switches
-the light on, but only while nothing has switched it since boot. So a Klipper restart after you
-switched the light off leaves it off. `power_on_state: off` or `keep` (the default) leave it
-dark. The udev rule now also exports the GPIO at boot, so the light works without the vendor
-touchscreen program (e.g. with another screen program). Needs fix 07, plus the module and rule
-from this version of the repo.
-
-### 19 Preheat the first tool only to 140 °C
-
-**Problem.** With fix 10 the print's first tool sits at full print temperature in its dock for
-the whole homing and probing: 2.9-6.1 minutes (median 4.5) over 12 prints here, to save 30-48 s
-of heat-up.
-
-**Fix.** The preheat goes only to a standby 140 °C (or the print temperature, if that is
-lower), the temperature T0 probes at. The `M109` after the pickup heats the tool the rest of
-the way at the start position. Needs fix 10.
 
 ### 20 Klipper starts at boot without the vendor touchscreen program
 
@@ -536,43 +548,64 @@ Undo: `sudo systemctl disable klipper`, delete the override, `sudo systemctl dae
 back. A firmware update or factory reset may
 disable `klipper.service` again: check `systemctl is-enabled klipper` after one.
 
-### 21 Bed leveling always homes Z
+### 24 Z adjustment stays with its tool, safe "Save Z offset"
 
-**Problem.** `G29`, the leveling that the touchscreen starts, homed only X and Y, and Z only if X
-and Y weren't homed when the macro started. But the first tool change or filament load after
-power-on marks Z as homed at an assumed height of 2-3 mm (`SET_KINEMATIC_POSITION` in `_raise_z` /
-`z_rise`). If you leveled after that, `G29` skipped Z homing and stored the `default` mesh in a
-wrong Z frame. Our first `default` mesh was 0.9 mm off, very likely for this reason. Prints with
-adaptive meshing (the default) are unaffected: `START_PRINT` homes Z itself.
+**Problem 1.** Every tool change sets the tool's stored offset again. If you adjusted Z during a
+print (the Z buttons in Fluidd or on the screen), the adjustment was gone after the next change.
 
-**Fix.** `G29` runs a full `G28` every time, as `START_PRINT` does. Leveling takes a little longer
-if Z was already homed; the bed now heats during homing. After installing, level once and save:
-the mean of a good `default` mesh is close to that of the adaptive meshes (about -0.8 to
--0.95 mm here). `BED_MESH_CALIBRATE` sent by hand still trusts the homed state, so run `G28`
-before it.
+**Fix 1.** The adjustment is noted for the tool that is on the carriage and added again whenever
+that tool comes back, also after a pause or a swap to a spare tool and back. The other tools keep
+theirs. The notes are cleared at the next print start and at a Klipper restart, so save an
+adjustment you want to keep. `_Z_LIVE` in the console shows the current values.
 
-### 22 Swapping back to the first tool keeps the slots apart
+**Problem 2.** "Save Z offset" in Fluidd (`Z_OFFSET_APPLY_PROBE`) takes the whole current offset.
+With T1-T3 on the carriage that includes the tool's own offset from the tool calibration (up to
+0.11 mm here), which then shifted all four tools. HelixScreen sends only the adjustment, so its
+save was not affected.
 
-**Problem.** With fix 09, `RESUME` moves every slot of the paused tool to the tool on the
-carriage. If you swapped T0 for T3 in one pause and went back to T0 in a later one, slots 0 and 3
-both pointed to T0. A print that uses only one of them is fine, but one that uses both would have
-printed slot 3 with the wrong tool until its end.
+**Fix 2.** Only your adjustment is saved. It goes to the probe's `z_offset`, so it still applies to
+all tools, and only after `SAVE_CONFIG` and the restart. If the tools have different adjustments,
+saving is refused; `Z_OFFSET_APPLY_PROBE TOOL=<n>` uses the value of tool n.
 
-**Fix.** When you swap back, the tool you put away keeps its own slot if it still has filament. Its
-heater stays off until the slicer's next change to it. If it is empty, all its slots move to the
-new tool, as before. Needs fix 09.
+**Problem 3.** Fluidd offers `Z_OFFSET_APPLY_ENDSTOP` in the same menu. Z homes at the bottom
+endstop on this printer, so that would change the Z travel (`position_endstop`) instead.
 
-### 23 Runout message fits when a spare takes over
+**Fix 3.** That command is blocked with an explanation.
 
-**Problem.** On a runout the vendor's `filament_switch_sensor.py` says "Click OK, reload filament
-until blue light is on, push until resistance is felt, then resume" (`ZRU-M002` for toolhead 1) as
-soon as the sensor opens. With a spare tool set (fix 09), the printer switches tools and prints on
-by itself, so there is nothing to reload or resume.
+`z_adjust.cfg` wraps `SET_GCODE_OFFSET` and the two save commands, and replaces the vendor's
+`_OFFSET_SET` with a copy that adds the noted value.
 
-**Fix.** If a usable spare is set, the message is "Toolhead 1 ran out, switching to spare toolhead
-3". In every other case the vendor's message still shows. Like the vendor's messages, it counts
-toolheads from 1. A firmware update may bring the vendor's file back; that does no harm, and
-`install.sh` patches it again.
+### 25 Guided extruder test
+
+Shows whether the four extruders feed the same length, so that one flow value per filament fits
+every tool. `EXTRUDER_CAL` asks for the tool (or `EXTRUDER_CAL T=1 TEMP=220`) and guides you with
+prompts in Fluidd or HelixScreen:
+
+1. Load the same filament into every tool first. A loose piece of at least 40 cm works too.
+2. The printer picks up the tool, primes it, switches the heater off and comes to the front.
+3. Pull the tube off the inlet, mark the filament 120 mm above it and press **Feed 100 mm**. The
+   nozzle is still hot, so stay at the top of the tool.
+4. The tool moves to the purge spot, heats, feeds 100 mm in 100 s and comes back.
+5. Measure from the inlet to the mark, set the value with the buttons and save it. 20.0 mm is
+   perfect.
+
+`EXTRUDER_CAL_REPORT` compares the tools and shows the `rotation_distance` that would fit. Nothing
+is written to `printer.cfg`. How to read it:
+
+- **Up to 0.5 mm difference** is the reading error of a ruler: the tools match. Measure each tool
+  two or three times.
+- **About 1 mm or more, repeatable:** correct that tool's `rotation_distance`.
+- **All tools off by the same amount:** leave it. The flow ratios of your filament profiles already
+  compensate for it.
+
+It refuses to start during a print. The tool's filament sensor is off during the test, so that
+touching the filament doesn't start the automatic load; **Finish** or `EXTRUDER_CAL_END` turns it
+on again. `EXTRUDER_CAL_REPORT CLEAR=1` deletes the results (`ecal_t0`-`ecal_t3` in
+`saved_variables.cfg`).
+
+The idea comes from `WM_ESTEP_CAL` in
+[ducati1198/WM_Ultra_Vanilla_Klipper](https://github.com/ducati1198/WM_Ultra_Vanilla_Klipper),
+which also saves the value; the code here is our own.
 
 ## Findings that are not fixed here
 
@@ -639,17 +672,17 @@ From the same review. Known issues and how to live with them.
   the printer without a login. Narrow `trusted_clients` to your PCs plus `127.0.0.0/8` (the
   touchscreen program needs it) and use an API key elsewhere; the slicer's upload then needs the
   key.
-- **The journal may use up to 500 MB** of the 7 GB root filesystem; see the
-  journald-storage-limit mod in
+- **The journal may use up to 500 MB** of the 7 GB root filesystem; see the journald-storage-limit
+  mod in
   [clutchkick512/WonderMaker-ZR-Ultra-S-Mods](https://github.com/clutchkick512/WonderMaker-ZR-Ultra-S-Mods).
 - **Faults in the vendor touchscreen program** (found by
   [Wondermaker+](https://github.com/anselor/Wondermaker_plus), which fixes them with binary
   patches): Wi-Fi reconnection gives up after some failures (open the Wi-Fi page on the
   touchscreen; Ethernet is no way out, `eth0` shows up in Linux but has no working hardware behind
-  it on the printer checked); after a CAN timeout (e.g. a USB hub reset) the program may
-  wipe the configuration of all heads but the first and set the head count to 1 (restore `wm_zru_*.cfg`, the SAVE_CONFIG block and
-  `saved_variables.cfg` from a backup); power-loss recovery applies mesh and tool offsets twice
-  (check the first layers after such a resume).
+  it on the printer checked); after a CAN timeout (e.g. a USB hub reset) the program may wipe
+  the configuration of all heads but the first and set the head count to 1 (restore `wm_zru_*.cfg`,
+  the SAVE_CONFIG block and `saved_variables.cfg` from a backup); power-loss recovery applies mesh
+  and tool offsets twice (check the first layers after such a resume).
 
 ## Tool: remote touchscreen
 
@@ -677,28 +710,30 @@ python tools/zr-remote-screen.py <printer-ip> [--scale 2] [--fps 8]
 program on our printer since 2026-12-12: faster, about 5 % of one core at idle against the
 vendor program's 50-95 %.
 
-**ZR support is merged into HelixScreen, but not in a release yet** (as of 2026-12-15). It was
-added to HelixScreen's `main` branch with
-[prestonbrown/helixscreen#2311](https://github.com/prestonbrown/helixscreen/pull/2311): the
-printer definition (detection, hardware mapping, bed mesh through `G29`, Z offset through
-`PROBE_CALIBRATE`), per-tool Load/Unload and mount/park on the tool panel, and the start-phase
-display. Stock HelixScreen 1.1.3 runs on the ZR, but takes it for another printer (here a
-FlashForge Creator 5) and offers no per-tool Load/Unload. The 1.2 pre-releases up to
-v1.2.0-alpha.11 don't have the ZR support either. Until a newer release includes it, it needs a
-HelixScreen built from `main`.
+**You need HelixScreen 1.2.0-alpha.12 or newer** (as of 2026-12-16, on the Dev update channel only).
+It is the first version with support for this printer
+([prestonbrown/helixscreen#2311](https://github.com/prestonbrown/helixscreen/pull/2311)): detection,
+bed mesh, Z offset, Load/Unload and mount/park for each tool, and the start-phase display. The
+stable 1.1 versions run too, but take the ZR for another printer and offer no per-tool Load/Unload.
+We run our own build of the same support, not the alpha itself.
+
+HelixScreen has an
+[install guide for the ZR Ultra-S](https://github.com/prestonbrown/helixscreen/blob/main/docs/user/guide/install-zr-ultra-s.md).
 
 From this repository, a printer without the vendor program needs:
 - **fix 14** plus `PRINT_END` in the slicer's end G-code (OrcaSlicer: Printer settings >
   Machine G-code > end G-code); the vendor program used to send it after each print;
-- **fix 15**: the toolhead LEDs follow the filament switches;
-- **fix 17**: the marker the ZR support looks for (needs 12 and 13);
-- **fix 18**: the case light works without the vendor program;
+- **fix 11**: the toolhead LEDs follow the filament switches;
+- **fix 12**: Load/Unload for every tool, with the marker the ZR support looks for;
+- **fix 07**: the case light works without the vendor program;
 - **fix 20**: Klipper starts at boot. Install it *before* the first reboot without the vendor
   program.
 
 HelixScreen's installer (`install.sh` from its release) recognises `makerbase-client` and
 disables it, and adds no Moonraker update entry here (the vendor's Moonraker is too old for
-it). It does not enable Klipper: that is fix 20.
+it). Up to 1.2.0-alpha.12 it does not enable Klipper: that is fix 20. Later versions will enable it
+([#2336](https://github.com/prestonbrown/helixscreen/pull/2336)); fix 20 also makes Klipper wait for
+the CAN bus.
 
 Lost without the vendor program:
 - power-loss recovery (the vendor's version applies mesh and tool offsets twice anyway);
@@ -728,7 +763,7 @@ over when another one runs out of filament.
 Colors and materials are the ones set for each tool in HelixScreen. Tool numbers follow its
 "Number slots from 0" setting.
 
-It needs fix 09 on the printer (22 and 23 are recommended) and HelixScreen 1.1.3 or newer.
+It needs fix 09 on the printer and HelixScreen 1.1.3 or newer.
 To install it:
 
 ```bash
@@ -745,9 +780,12 @@ To remove it, disable it in Settings > Plugins and delete the `spare-tool` folde
 
 ## Related projects
 
-- [anselor/Wondermaker_plus](https://github.com/anselor/Wondermaker_plus): a larger modification
-  of the same printer (config, Klipper extras, patches of the touchscreen program). Found some of
-  the same bugs independently.
+- [ducati1198/WM_Ultra_Vanilla_Klipper](https://github.com/ducati1198/WM_Ultra_Vanilla_Klipper):
+  vanilla Klipper on a Raspberry Pi for the same printer. The ideas for the bed wait (fix 10) and
+  the extruder test (fix 25) come from there.
+- [anselor/Wondermaker_plus](https://github.com/anselor/Wondermaker_plus): a larger modification of
+  the same printer (config, Klipper extras, patches of the touchscreen program). Found some of the
+  same bugs independently.
 - [clutchkick512/WonderMaker-ZR-Ultra-S-Mods](https://github.com/clutchkick512/WonderMaker-ZR-Ultra-S-Mods):
   smaller mods (journal size limit, timelapse cleanup, macro changes).
 

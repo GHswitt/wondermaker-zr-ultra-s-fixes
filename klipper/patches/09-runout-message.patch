@@ -8,7 +8,7 @@ and the vendor's message in every other. Useful only with patch 09, harmless wit
 
 This is a Klipper module, not a config file.
 File: filament_switch_sensor.py
-Apply in ~/klipper/klippy/extras:  patch -p1 < 23-runout-message.patch
+Apply in ~/klipper/klippy/extras:  patch -p1 < 09-runout-message.patch
 Then: sudo systemctl restart klipper  (RESTART keeps the old module loaded)
 
 diff --git a/filament_switch_sensor.py b/filament_switch_sensor.py
