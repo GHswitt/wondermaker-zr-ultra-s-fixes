@@ -1,6 +1,6 @@
-# WonderMaker ZR Ultra S: fixes and improvements
+# WonderMaker ZR Ultra-S: fixes and improvements
 
-Fixes for bugs in the vendor's Klipper configuration of the **WonderMaker ZR Ultra S** (4-tool
+Fixes for bugs in the vendor's Klipper configuration of the **WonderMaker ZR Ultra-S** (4-tool
 changer, Klipper host `TM-T1`), a few improvements, and the findings of a full review of the
 configuration. All patches were made against the vendor firmware **System 1.1.13**
 (image `KLP_IMG_WM_ZRU_V1.0.26`). On other versions the installer checks every patch before it

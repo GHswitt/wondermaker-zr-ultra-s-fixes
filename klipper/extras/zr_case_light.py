@@ -1,4 +1,4 @@
-# Case light of the WonderMaker ZR Ultra S: CASE_LIGHT_ON / _OFF / _TOGGLE
+# Case light of the WonderMaker ZR Ultra-S: CASE_LIGHT_ON / _OFF / _TOGGLE
 #
 # zr-fixes module (not from the vendor). The light hangs on GPIO76 of the host
 # board, which the touchscreen client (~/TM_T1/bin/client, root) exports via

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install or remove all fixes of this repo on a WonderMaker ZR Ultra S, from a PC over SSH.
+# Install or remove all fixes of this repo on a WonderMaker ZR Ultra-S, from a PC over SSH.
 #
 # Usage:  ./install.sh HOST [--remove] [--yes] [--no-restart]
 #

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Back up the WonderMaker ZR Ultra S (TM-T1) to this PC, so its parts can be restored.
+# Back up the WonderMaker ZR Ultra-S (TM-T1) to this PC, so its parts can be restored.
 #
 # Usage:  ./backup-zr.sh HOST [--full] [--gcodes] [--force] [--dest DIR]
 #
@@ -167,7 +167,7 @@ find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA25
 
 # ---------------------------------------------------------------- restore notes
 sed -e "s|@HOST@|$HOST|g" -e "s|@USER@|$USER_|g" > RESTORE.txt <<'EOF'
-Restoring the ZR Ultra S from this backup (host @USER@@@HOST@, sudo = factory password).
+Restoring the ZR Ultra-S from this backup (host @USER@@@HOST@, sudo = factory password).
 Not tested end to end; restore single parts first. Stop the services that use a part before
 overwriting it, and never while printing.
 

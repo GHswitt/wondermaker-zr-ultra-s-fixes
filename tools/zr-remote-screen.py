@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Remote view and control of the ZR Ultra S touchscreen.
+"""Remote view and control of the ZR Ultra-S touchscreen.
 
 Shows the printer's framebuffer (/dev/fb0) in a window and sends mouse input to the
 panel's touch device (/dev/input/event0) as touch events, so the screen program
