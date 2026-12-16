@@ -1,0 +1,36 @@
+<?xml version="1.0"?>
+<component>
+  <consts>
+    <!-- What main.lua mixes filament colors from: a canvas takes only named colors. -->
+    <color name="spare-tool__black" value="#000000"/>
+    <color name="spare-tool__white" value="#FFFFFF"/>
+    <color name="spare-tool__red" value="#FF0000"/>
+    <color name="spare-tool__green" value="#00FF00"/>
+    <color name="spare-tool__blue" value="#0000FF"/>
+    <color name="spare-tool__yellow" value="#FFFF00"/>
+    <color name="spare-tool__cyan" value="#00FFFF"/>
+    <color name="spare-tool__magenta" value="#FF00FF"/>
+  </consts>
+  <!-- Home tile: the spares that are set, drawn by main.lua, or "None set". Tap opens the
+       page. -->
+  <view extends="lv_obj"
+        width="100%" height="100%" clickable="true" style_pad_all="#space_xs" style_pad_gap="#space_xs" flex_flow="column"
+        style_flex_main_place="center" style_flex_cross_place="center" style_flex_track_place="center" scrollable="false">
+    <event_cb trigger="clicked" callback="plugin_event" user_data="spare-tool__open"/>
+    <icon name="spare-tool__icon_set" src="swap_horizontal" size="md" variant="primary">
+      <bind_flag_if_eq subject="spare-tool__tile_set" flag="hidden" ref_value="0"/>
+    </icon>
+    <icon name="spare-tool__icon_none" src="swap_horizontal" size="md" variant="secondary">
+      <bind_flag_if_eq subject="spare-tool__tile_set" flag="hidden" ref_value="1"/>
+    </icon>
+    <text_xs name="spare-tool__tile_title" text="Spare tools"/>
+    <lv_label name="spare-tool__tile_text"
+              bind_text="spare-tool__tile" style_text_font="#font_small" style_text_color="#text"
+              style_text_align="center">
+      <bind_flag_if_eq subject="spare-tool__tile_set" flag="hidden" ref_value="1"/>
+    </lv_label>
+    <plugin_canvas name="spare-tool__pairs" width="100%" flex_grow="1">
+      <bind_flag_if_eq subject="spare-tool__tile_set" flag="hidden" ref_value="0"/>
+    </plugin_canvas>
+  </view>
+</component>

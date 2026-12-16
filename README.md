@@ -29,6 +29,7 @@ instead of the configuration.
 | [`klipper/patches/23-runout-message.patch`](klipper/patches/23-runout-message.patch) | Patch for the vendor's `filament_switch_sensor.py` (fix 23) |
 | [`system/99-zr-case-light.rules`](system/99-zr-case-light.rules) | udev rule for the case light (fixes 07, 18) |
 | [`system/klipper.service.d/zr-wait-can0.conf`](system/klipper.service.d/zr-wait-can0.conf) | systemd override: Klipper starts at boot without the vendor touchscreen program (fix 20) |
+| [`helixscreen/plugins/spare-tool/`](helixscreen/plugins/spare-tool/) | [HelixScreen plugin](#helixscreen-plugin-spare-tools) to choose spare tools on the touchscreen (for fix 09) |
 | [`install.sh`](install.sh) | Install or remove all fixes over SSH |
 | [`backup-zr.sh`](backup-zr.sh) | Back up the printer to your PC over SSH |
 | [`tools/zr-remote-screen.py`](tools/zr-remote-screen.py) | Show and operate the printer's touchscreen from your PC |
@@ -706,6 +707,40 @@ Lost without the vendor program:
   (`sudo systemctl disable klipper; sudo systemctl disable --now helixscreen; sudo systemctl
   enable --now makerbase-client`), then switch back (`sudo systemctl disable --now
   makerbase-client; sudo systemctl enable klipper; sudo systemctl enable --now helixscreen`).
+
+### HelixScreen plugin: Spare tools
+
+A home tile and a page for `SET_SPARE_TOOL` (fix 09): choose on the touchscreen which tool takes
+over when another one runs out of filament.
+
+![Spare tools page: one row per tool with its material, filament state and the possible spares](helixscreen/screenshots/spare-tool-page.png)
+
+- **Page:** one row per tool with its material, whether filament is loaded, and the tools that can
+  be its spare, in their filament colors. Tap a tool to set it, **None** to clear it.
+- **Same material only:** a tool with another material can't be chosen. If either material isn't
+  set in HelixScreen, the choice is up to you. The macro itself doesn't check materials, so the
+  page warns about a spare set by hand that has another material, and about one that is empty
+  ([screenshot](helixscreen/screenshots/spare-tool-warning.png)).
+- **Tile:** shows the spares that are set, for example 1 > 3
+  ([screenshot](helixscreen/screenshots/spare-tool-tile.png)).
+
+Colors and materials are the ones set for each tool in HelixScreen. Tool numbers follow its
+"Number slots from 0" setting.
+
+It needs fix 09 on the printer (22 and 23 are recommended) and HelixScreen 1.1.3 or newer.
+To install it:
+
+```bash
+ssh t13dp@<printer-ip> 'mkdir -p ~/printer_data/config/helixscreen/plugins'
+scp -r helixscreen/plugins/spare-tool t13dp@<printer-ip>:printer_data/config/helixscreen/plugins/
+```
+
+Then enable **Spare tools** in HelixScreen under Settings > Plugins, and add its tile to the home
+screen from the widget catalog. It asks for two permissions: G-code, to send `SET_SPARE_TOOL`, and
+Moonraker write access, which HelixScreen also requires for reading the filament colors and the
+numbering setting. The plugin itself writes nothing there.
+
+To remove it, disable it in Settings > Plugins and delete the `spare-tool` folder.
 
 ## Related projects
 

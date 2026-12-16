@@ -1,0 +1,272 @@
+<?xml version="1.0"?>
+<component>
+  <consts>
+    <px name="spare-tool__badge_small" value="26"/>
+    <px name="spare-tool__badge_medium" value="32"/>
+    <px name="spare-tool__badge_large" value="42"/>
+    <px name="spare-tool__btn_w_small" value="56"/>
+    <px name="spare-tool__btn_w_medium" value="84"/>
+    <px name="spare-tool__btn_w_large" value="110"/>
+  </consts>
+  <!-- One row per tool: its state, then the choice of spare. The place of the tool itself
+       stays empty so the columns line up. A spare of another material is disabled and shows offN
+       in place of badgeN: tool N's number without and with its filament color, drawn by
+       main.lua wherever the name appears. Plugin XML cannot pass subjects through props, so the rows are
+       written out. -->
+  <view extends="overlay_panel" title="Spare tools" bg_color="#card_bg">
+    <lv_obj name="spare-tool__content"
+            width="100%" flex_grow="1" style_pad_all="#space_md" style_pad_gap="#space_sm" flex_flow="column"
+            style_bg_opa="0" style_border_width="0" scrollable="true">
+      <text_small name="spare-tool__help"
+                  width="100%" long_mode="wrap"
+                  text="When a tool runs out of filament, the print goes on with its spare (same material only). Without a spare it pauses. Each spare is used once, and all are cleared when the print ends."/>
+      <text_body name="spare-tool__offline" text="The printer is not ready.">
+        <bind_flag_if_gt subject="spare-tool__count" flag="hidden" ref_value="0"/>
+      </text_body>
+      <ui_card name="spare-tool__row0"
+               width="100%" height="content" flex_flow="row" style_pad_all="#space_sm" style_pad_gap="#space_sm"
+               style_flex_cross_place="center" scrollable="false">
+        <bind_flag_if_lt subject="spare-tool__count" flag="hidden" ref_value="1"/>
+        <plugin_canvas name="spare-tool__badge0" width="#spare-tool__badge" height="#spare-tool__badge"/>
+        <lv_obj flex_grow="2"
+                height="content" flex_flow="column" style_pad_all="0" style_pad_gap="0" style_bg_opa="0"
+                style_border_width="0" scrollable="false">
+          <text_small name="spare-tool__material0" bind_text="spare-tool__material0"/>
+          <text_small name="spare-tool__note0" bind_text="spare-tool__note0"/>
+          <text_small name="spare-tool__warn0" bind_text="spare-tool__warntext0" style_text_color="#warning">
+            <bind_flag_if_eq subject="spare-tool__warn0" flag="hidden" ref_value="0"/>
+          </text_small>
+        </lv_obj>
+        <lv_button name="spare-tool__set0_none"
+                   width="#spare-tool__btn_w" height="#button_height" style_bg_color="#elevated_bg" style_bg_color:checked="#primary">
+          <event_cb trigger="clicked" callback="plugin_event" user_data="spare-tool__set:0_none"/>
+          <bind_state_if_eq subject="spare-tool__spare0" state="checked" ref_value="-1"/>
+          <lv_label text="None" align="center" style_text_font="#font_body"/>
+        </lv_button>
+        <lv_obj width="#spare-tool__btn_w" height="#button_height" style_bg_opa="0" style_border_width="0"/>
+        <lv_button name="spare-tool__set0_1"
+                   width="#spare-tool__btn_w" height="#button_height" style_bg_color="#elevated_bg" style_bg_color:checked="#primary">
+          <event_cb trigger="clicked" callback="plugin_event" user_data="spare-tool__set:0_1"/>
+          <bind_state_if_eq subject="spare-tool__spare0" state="checked" ref_value="1"/>
+          <bind_state_if_eq subject="spare-tool__block0_1" state="disabled" ref_value="1"/>
+          <bind_flag_if_lt subject="spare-tool__count" flag="hidden" ref_value="2"/>
+          <plugin_canvas name="spare-tool__badge1" width="#spare-tool__badge" height="#spare-tool__badge" align="center">
+            <bind_flag_if_eq subject="spare-tool__block0_1" flag="hidden" ref_value="1"/>
+          </plugin_canvas>
+          <plugin_canvas name="spare-tool__off1" width="#spare-tool__badge" height="#spare-tool__badge" align="center">
+            <bind_flag_if_eq subject="spare-tool__block0_1" flag="hidden" ref_value="0"/>
+          </plugin_canvas>
+        </lv_button>
+        <lv_button name="spare-tool__set0_2"
+                   width="#spare-tool__btn_w" height="#button_height" style_bg_color="#elevated_bg" style_bg_color:checked="#primary">
+          <event_cb trigger="clicked" callback="plugin_event" user_data="spare-tool__set:0_2"/>
+          <bind_state_if_eq subject="spare-tool__spare0" state="checked" ref_value="2"/>
+          <bind_state_if_eq subject="spare-tool__block0_2" state="disabled" ref_value="1"/>
+          <bind_flag_if_lt subject="spare-tool__count" flag="hidden" ref_value="3"/>
+          <plugin_canvas name="spare-tool__badge2" width="#spare-tool__badge" height="#spare-tool__badge" align="center">
+            <bind_flag_if_eq subject="spare-tool__block0_2" flag="hidden" ref_value="1"/>
+          </plugin_canvas>
+          <plugin_canvas name="spare-tool__off2" width="#spare-tool__badge" height="#spare-tool__badge" align="center">
+            <bind_flag_if_eq subject="spare-tool__block0_2" flag="hidden" ref_value="0"/>
+          </plugin_canvas>
+        </lv_button>
+        <lv_button name="spare-tool__set0_3"
+                   width="#spare-tool__btn_w" height="#button_height" style_bg_color="#elevated_bg" style_bg_color:checked="#primary">
+          <event_cb trigger="clicked" callback="plugin_event" user_data="spare-tool__set:0_3"/>
+          <bind_state_if_eq subject="spare-tool__spare0" state="checked" ref_value="3"/>
+          <bind_state_if_eq subject="spare-tool__block0_3" state="disabled" ref_value="1"/>
+          <bind_flag_if_lt subject="spare-tool__count" flag="hidden" ref_value="4"/>
+          <plugin_canvas name="spare-tool__badge3" width="#spare-tool__badge" height="#spare-tool__badge" align="center">
+            <bind_flag_if_eq subject="spare-tool__block0_3" flag="hidden" ref_value="1"/>
+          </plugin_canvas>
+          <plugin_canvas name="spare-tool__off3" width="#spare-tool__badge" height="#spare-tool__badge" align="center">
+            <bind_flag_if_eq subject="spare-tool__block0_3" flag="hidden" ref_value="0"/>
+          </plugin_canvas>
+        </lv_button>
+      </ui_card>
+      <ui_card name="spare-tool__row1"
+               width="100%" height="content" flex_flow="row" style_pad_all="#space_sm" style_pad_gap="#space_sm"
+               style_flex_cross_place="center" scrollable="false">
+        <bind_flag_if_lt subject="spare-tool__count" flag="hidden" ref_value="2"/>
+        <plugin_canvas name="spare-tool__badge1" width="#spare-tool__badge" height="#spare-tool__badge"/>
+        <lv_obj flex_grow="2"
+                height="content" flex_flow="column" style_pad_all="0" style_pad_gap="0" style_bg_opa="0"
+                style_border_width="0" scrollable="false">
+          <text_small name="spare-tool__material1" bind_text="spare-tool__material1"/>
+          <text_small name="spare-tool__note1" bind_text="spare-tool__note1"/>
+          <text_small name="spare-tool__warn1" bind_text="spare-tool__warntext1" style_text_color="#warning">
+            <bind_flag_if_eq subject="spare-tool__warn1" flag="hidden" ref_value="0"/>
+          </text_small>
+        </lv_obj>
+        <lv_button name="spare-tool__set1_none"
+                   width="#spare-tool__btn_w" height="#button_height" style_bg_color="#elevated_bg" style_bg_color:checked="#primary">
+          <event_cb trigger="clicked" callback="plugin_event" user_data="spare-tool__set:1_none"/>
+          <bind_state_if_eq subject="spare-tool__spare1" state="checked" ref_value="-1"/>
+          <lv_label text="None" align="center" style_text_font="#font_body"/>
+        </lv_button>
+        <lv_button name="spare-tool__set1_0"
+                   width="#spare-tool__btn_w" height="#button_height" style_bg_color="#elevated_bg" style_bg_color:checked="#primary">
+          <event_cb trigger="clicked" callback="plugin_event" user_data="spare-tool__set:1_0"/>
+          <bind_state_if_eq subject="spare-tool__spare1" state="checked" ref_value="0"/>
+          <bind_state_if_eq subject="spare-tool__block1_0" state="disabled" ref_value="1"/>
+          <bind_flag_if_lt subject="spare-tool__count" flag="hidden" ref_value="1"/>
+          <plugin_canvas name="spare-tool__badge0" width="#spare-tool__badge" height="#spare-tool__badge" align="center">
+            <bind_flag_if_eq subject="spare-tool__block1_0" flag="hidden" ref_value="1"/>
+          </plugin_canvas>
+          <plugin_canvas name="spare-tool__off0" width="#spare-tool__badge" height="#spare-tool__badge" align="center">
+            <bind_flag_if_eq subject="spare-tool__block1_0" flag="hidden" ref_value="0"/>
+          </plugin_canvas>
+        </lv_button>
+        <lv_obj width="#spare-tool__btn_w" height="#button_height" style_bg_opa="0" style_border_width="0"/>
+        <lv_button name="spare-tool__set1_2"
+                   width="#spare-tool__btn_w" height="#button_height" style_bg_color="#elevated_bg" style_bg_color:checked="#primary">
+          <event_cb trigger="clicked" callback="plugin_event" user_data="spare-tool__set:1_2"/>
+          <bind_state_if_eq subject="spare-tool__spare1" state="checked" ref_value="2"/>
+          <bind_state_if_eq subject="spare-tool__block1_2" state="disabled" ref_value="1"/>
+          <bind_flag_if_lt subject="spare-tool__count" flag="hidden" ref_value="3"/>
+          <plugin_canvas name="spare-tool__badge2" width="#spare-tool__badge" height="#spare-tool__badge" align="center">
+            <bind_flag_if_eq subject="spare-tool__block1_2" flag="hidden" ref_value="1"/>
+          </plugin_canvas>
+          <plugin_canvas name="spare-tool__off2" width="#spare-tool__badge" height="#spare-tool__badge" align="center">
+            <bind_flag_if_eq subject="spare-tool__block1_2" flag="hidden" ref_value="0"/>
+          </plugin_canvas>
+        </lv_button>
+        <lv_button name="spare-tool__set1_3"
+                   width="#spare-tool__btn_w" height="#button_height" style_bg_color="#elevated_bg" style_bg_color:checked="#primary">
+          <event_cb trigger="clicked" callback="plugin_event" user_data="spare-tool__set:1_3"/>
+          <bind_state_if_eq subject="spare-tool__spare1" state="checked" ref_value="3"/>
+          <bind_state_if_eq subject="spare-tool__block1_3" state="disabled" ref_value="1"/>
+          <bind_flag_if_lt subject="spare-tool__count" flag="hidden" ref_value="4"/>
+          <plugin_canvas name="spare-tool__badge3" width="#spare-tool__badge" height="#spare-tool__badge" align="center">
+            <bind_flag_if_eq subject="spare-tool__block1_3" flag="hidden" ref_value="1"/>
+          </plugin_canvas>
+          <plugin_canvas name="spare-tool__off3" width="#spare-tool__badge" height="#spare-tool__badge" align="center">
+            <bind_flag_if_eq subject="spare-tool__block1_3" flag="hidden" ref_value="0"/>
+          </plugin_canvas>
+        </lv_button>
+      </ui_card>
+      <ui_card name="spare-tool__row2"
+               width="100%" height="content" flex_flow="row" style_pad_all="#space_sm" style_pad_gap="#space_sm"
+               style_flex_cross_place="center" scrollable="false">
+        <bind_flag_if_lt subject="spare-tool__count" flag="hidden" ref_value="3"/>
+        <plugin_canvas name="spare-tool__badge2" width="#spare-tool__badge" height="#spare-tool__badge"/>
+        <lv_obj flex_grow="2"
+                height="content" flex_flow="column" style_pad_all="0" style_pad_gap="0" style_bg_opa="0"
+                style_border_width="0" scrollable="false">
+          <text_small name="spare-tool__material2" bind_text="spare-tool__material2"/>
+          <text_small name="spare-tool__note2" bind_text="spare-tool__note2"/>
+          <text_small name="spare-tool__warn2" bind_text="spare-tool__warntext2" style_text_color="#warning">
+            <bind_flag_if_eq subject="spare-tool__warn2" flag="hidden" ref_value="0"/>
+          </text_small>
+        </lv_obj>
+        <lv_button name="spare-tool__set2_none"
+                   width="#spare-tool__btn_w" height="#button_height" style_bg_color="#elevated_bg" style_bg_color:checked="#primary">
+          <event_cb trigger="clicked" callback="plugin_event" user_data="spare-tool__set:2_none"/>
+          <bind_state_if_eq subject="spare-tool__spare2" state="checked" ref_value="-1"/>
+          <lv_label text="None" align="center" style_text_font="#font_body"/>
+        </lv_button>
+        <lv_button name="spare-tool__set2_0"
+                   width="#spare-tool__btn_w" height="#button_height" style_bg_color="#elevated_bg" style_bg_color:checked="#primary">
+          <event_cb trigger="clicked" callback="plugin_event" user_data="spare-tool__set:2_0"/>
+          <bind_state_if_eq subject="spare-tool__spare2" state="checked" ref_value="0"/>
+          <bind_state_if_eq subject="spare-tool__block2_0" state="disabled" ref_value="1"/>
+          <bind_flag_if_lt subject="spare-tool__count" flag="hidden" ref_value="1"/>
+          <plugin_canvas name="spare-tool__badge0" width="#spare-tool__badge" height="#spare-tool__badge" align="center">
+            <bind_flag_if_eq subject="spare-tool__block2_0" flag="hidden" ref_value="1"/>
+          </plugin_canvas>
+          <plugin_canvas name="spare-tool__off0" width="#spare-tool__badge" height="#spare-tool__badge" align="center">
+            <bind_flag_if_eq subject="spare-tool__block2_0" flag="hidden" ref_value="0"/>
+          </plugin_canvas>
+        </lv_button>
+        <lv_button name="spare-tool__set2_1"
+                   width="#spare-tool__btn_w" height="#button_height" style_bg_color="#elevated_bg" style_bg_color:checked="#primary">
+          <event_cb trigger="clicked" callback="plugin_event" user_data="spare-tool__set:2_1"/>
+          <bind_state_if_eq subject="spare-tool__spare2" state="checked" ref_value="1"/>
+          <bind_state_if_eq subject="spare-tool__block2_1" state="disabled" ref_value="1"/>
+          <bind_flag_if_lt subject="spare-tool__count" flag="hidden" ref_value="2"/>
+          <plugin_canvas name="spare-tool__badge1" width="#spare-tool__badge" height="#spare-tool__badge" align="center">
+            <bind_flag_if_eq subject="spare-tool__block2_1" flag="hidden" ref_value="1"/>
+          </plugin_canvas>
+          <plugin_canvas name="spare-tool__off1" width="#spare-tool__badge" height="#spare-tool__badge" align="center">
+            <bind_flag_if_eq subject="spare-tool__block2_1" flag="hidden" ref_value="0"/>
+          </plugin_canvas>
+        </lv_button>
+        <lv_obj width="#spare-tool__btn_w" height="#button_height" style_bg_opa="0" style_border_width="0"/>
+        <lv_button name="spare-tool__set2_3"
+                   width="#spare-tool__btn_w" height="#button_height" style_bg_color="#elevated_bg" style_bg_color:checked="#primary">
+          <event_cb trigger="clicked" callback="plugin_event" user_data="spare-tool__set:2_3"/>
+          <bind_state_if_eq subject="spare-tool__spare2" state="checked" ref_value="3"/>
+          <bind_state_if_eq subject="spare-tool__block2_3" state="disabled" ref_value="1"/>
+          <bind_flag_if_lt subject="spare-tool__count" flag="hidden" ref_value="4"/>
+          <plugin_canvas name="spare-tool__badge3" width="#spare-tool__badge" height="#spare-tool__badge" align="center">
+            <bind_flag_if_eq subject="spare-tool__block2_3" flag="hidden" ref_value="1"/>
+          </plugin_canvas>
+          <plugin_canvas name="spare-tool__off3" width="#spare-tool__badge" height="#spare-tool__badge" align="center">
+            <bind_flag_if_eq subject="spare-tool__block2_3" flag="hidden" ref_value="0"/>
+          </plugin_canvas>
+        </lv_button>
+      </ui_card>
+      <ui_card name="spare-tool__row3"
+               width="100%" height="content" flex_flow="row" style_pad_all="#space_sm" style_pad_gap="#space_sm"
+               style_flex_cross_place="center" scrollable="false">
+        <bind_flag_if_lt subject="spare-tool__count" flag="hidden" ref_value="4"/>
+        <plugin_canvas name="spare-tool__badge3" width="#spare-tool__badge" height="#spare-tool__badge"/>
+        <lv_obj flex_grow="2"
+                height="content" flex_flow="column" style_pad_all="0" style_pad_gap="0" style_bg_opa="0"
+                style_border_width="0" scrollable="false">
+          <text_small name="spare-tool__material3" bind_text="spare-tool__material3"/>
+          <text_small name="spare-tool__note3" bind_text="spare-tool__note3"/>
+          <text_small name="spare-tool__warn3" bind_text="spare-tool__warntext3" style_text_color="#warning">
+            <bind_flag_if_eq subject="spare-tool__warn3" flag="hidden" ref_value="0"/>
+          </text_small>
+        </lv_obj>
+        <lv_button name="spare-tool__set3_none"
+                   width="#spare-tool__btn_w" height="#button_height" style_bg_color="#elevated_bg" style_bg_color:checked="#primary">
+          <event_cb trigger="clicked" callback="plugin_event" user_data="spare-tool__set:3_none"/>
+          <bind_state_if_eq subject="spare-tool__spare3" state="checked" ref_value="-1"/>
+          <lv_label text="None" align="center" style_text_font="#font_body"/>
+        </lv_button>
+        <lv_button name="spare-tool__set3_0"
+                   width="#spare-tool__btn_w" height="#button_height" style_bg_color="#elevated_bg" style_bg_color:checked="#primary">
+          <event_cb trigger="clicked" callback="plugin_event" user_data="spare-tool__set:3_0"/>
+          <bind_state_if_eq subject="spare-tool__spare3" state="checked" ref_value="0"/>
+          <bind_state_if_eq subject="spare-tool__block3_0" state="disabled" ref_value="1"/>
+          <bind_flag_if_lt subject="spare-tool__count" flag="hidden" ref_value="1"/>
+          <plugin_canvas name="spare-tool__badge0" width="#spare-tool__badge" height="#spare-tool__badge" align="center">
+            <bind_flag_if_eq subject="spare-tool__block3_0" flag="hidden" ref_value="1"/>
+          </plugin_canvas>
+          <plugin_canvas name="spare-tool__off0" width="#spare-tool__badge" height="#spare-tool__badge" align="center">
+            <bind_flag_if_eq subject="spare-tool__block3_0" flag="hidden" ref_value="0"/>
+          </plugin_canvas>
+        </lv_button>
+        <lv_button name="spare-tool__set3_1"
+                   width="#spare-tool__btn_w" height="#button_height" style_bg_color="#elevated_bg" style_bg_color:checked="#primary">
+          <event_cb trigger="clicked" callback="plugin_event" user_data="spare-tool__set:3_1"/>
+          <bind_state_if_eq subject="spare-tool__spare3" state="checked" ref_value="1"/>
+          <bind_state_if_eq subject="spare-tool__block3_1" state="disabled" ref_value="1"/>
+          <bind_flag_if_lt subject="spare-tool__count" flag="hidden" ref_value="2"/>
+          <plugin_canvas name="spare-tool__badge1" width="#spare-tool__badge" height="#spare-tool__badge" align="center">
+            <bind_flag_if_eq subject="spare-tool__block3_1" flag="hidden" ref_value="1"/>
+          </plugin_canvas>
+          <plugin_canvas name="spare-tool__off1" width="#spare-tool__badge" height="#spare-tool__badge" align="center">
+            <bind_flag_if_eq subject="spare-tool__block3_1" flag="hidden" ref_value="0"/>
+          </plugin_canvas>
+        </lv_button>
+        <lv_button name="spare-tool__set3_2"
+                   width="#spare-tool__btn_w" height="#button_height" style_bg_color="#elevated_bg" style_bg_color:checked="#primary">
+          <event_cb trigger="clicked" callback="plugin_event" user_data="spare-tool__set:3_2"/>
+          <bind_state_if_eq subject="spare-tool__spare3" state="checked" ref_value="2"/>
+          <bind_state_if_eq subject="spare-tool__block3_2" state="disabled" ref_value="1"/>
+          <bind_flag_if_lt subject="spare-tool__count" flag="hidden" ref_value="3"/>
+          <plugin_canvas name="spare-tool__badge2" width="#spare-tool__badge" height="#spare-tool__badge" align="center">
+            <bind_flag_if_eq subject="spare-tool__block3_2" flag="hidden" ref_value="1"/>
+          </plugin_canvas>
+          <plugin_canvas name="spare-tool__off2" width="#spare-tool__badge" height="#spare-tool__badge" align="center">
+            <bind_flag_if_eq subject="spare-tool__block3_2" flag="hidden" ref_value="0"/>
+          </plugin_canvas>
+        </lv_button>
+        <lv_obj width="#spare-tool__btn_w" height="#button_height" style_bg_opa="0" style_border_width="0"/>
+      </ui_card>
+    </lv_obj>
+  </view>
+</component>
