@@ -600,9 +600,41 @@ is written to `printer.cfg`. How to read it:
 
 - **Up to 0.5 mm difference** is the reading error of a ruler: the tools match. Measure each tool
   two or three times.
-- **About 1 mm or more, repeatable:** correct that tool's `rotation_distance`.
-- **All tools off by the same amount:** leave it. The flow ratios of your filament profiles already
-  compensate for it.
+- **One tool off by about 1 mm or more, repeatable:** correct that tool's `rotation_distance`, so
+  that it matches the others. Your filament profiles stay as they are, unless you tuned them on
+  that tool.
+- **All tools off by the same amount:** you decide whether to correct it, see below.
+
+**All tools off by the same amount: correct it or leave it?** Correcting it doesn't improve prints
+that already come out right: flow ratios tuned on this printer already contain the error.
+
+| | Leave it | Correct it |
+|---|---|---|
+| Advantages | Nothing to do. Your filament profiles and sliced files stay valid. | 100 mm in the G-code are 100 mm of filament. Your flow ratios no longer contain the printer's error, so profiles are easier to copy from and to other printers. |
+| Disadvantages | Profiles from other printers extrude too much or too little by this error until you tune them. | You have to adapt every filament profile tuned on this printer and slice old files again. A factory reset or firmware update can bring the old value back. |
+
+To correct it:
+
+1. Take the new value from `EXTRUDER_CAL_REPORT` ("exact would be"). It is the old
+   `rotation_distance` × fed mm / 100. If the tools are within 0.5 mm of each other, use the average
+   for all of them.
+2. Enter it as `rotation_distance` in `printer.cfg`, in `[extruder]`, `[extruder1]`, `[extruder2]`
+   and `[extruder3]`, and restart Klipper.
+3. Change the flow ratio of every filament profile that you tuned on this printer: new flow
+   ratio = old flow ratio × new `rotation_distance` / old `rotation_distance`. These filaments then
+   extrude the same amount as before.
+4. Leave the flow ratio of profiles that you never tuned on this printer, and run a flow test. They
+   now extrude a different amount than before.
+5. Pressure advance stays the same. Retractions change by the same few percent, which is normally
+   too little to matter.
+6. Slice old files again, because their G-code contains the old flow ratio. Saved projects can
+   contain it too, so check the filament settings after opening one.
+
+Example: all tools feed 104.2 mm. The new `rotation_distance` is 21.018 × 1.042 = 21.9, and a flow
+ratio of 0.93 becomes 0.93 × 21.9 / 21.018 = 0.969.
+
+The two changes belong together. If a factory reset or firmware update brings the old
+`rotation_distance` back, enter yours again, otherwise the adapted profiles extrude the wrong amount.
 
 It refuses to start during a print. The tool's filament sensor is off during the test, so that
 touching the filament doesn't start the automatic load; **Finish** or `EXTRUDER_CAL_END` turns it
