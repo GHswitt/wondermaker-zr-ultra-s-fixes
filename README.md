@@ -453,6 +453,10 @@ Now they work where `EXTRUDE_FILAMENT` / `RETRACT_FILAMENT` (the touchscreen's b
 `UNLOAD_FILAMENT` pulls back at X−13 Y232. The head moves in X first, then in Y along the edge, so
 it never crosses the plate.
 
+**Slower purge.** The vendor purges 100 mm at 10 mm/s after you push filament in, and at 6.7 mm/s
+in `LOAD_FILAMENT` and `EXTRUDE_FILAMENT`. That is about 24 and 16 mm³/s at 220 °C, and the
+extruder skipped while loading. All three now purge at 4 mm/s (about 10 mm³/s, 25 s).
+
 **Marker for screen programs.** Both versions have the same names, so a screen program can't tell
 which one it would run. `_ZR_LOAD_UNLOAD_MOUNTS_TOOL` (in `led_status.cfg`) tells it: the macro only
 prints a line when called; what counts is that it exists. HelixScreen's WonderMaker ZR support
@@ -585,7 +589,7 @@ prompts in Fluidd or HelixScreen:
 2. The printer picks up the tool, primes it, switches the heater off and comes to the front.
 3. Pull the tube off the inlet, mark the filament 120 mm above it and press **Feed 100 mm**. The
    nozzle is still hot, so stay at the top of the tool.
-4. The tool moves to the purge spot, heats, feeds 100 mm in 100 s and comes back.
+4. The tool moves to the purge spot, heats, waits 20 s, feeds 100 mm in 100 s and comes back.
 5. Measure from the inlet to the mark, set the value with the buttons and save it. 20.0 mm is
    perfect.
 

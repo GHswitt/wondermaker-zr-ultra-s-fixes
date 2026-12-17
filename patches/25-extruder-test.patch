@@ -1,7 +1,8 @@
 Guided extruder test: do the four extruders feed the same length?
 
 EXTRUDER_CAL picks up a tool, primes it and guides you through prompts (Fluidd, HelixScreen):
-mark the filament 120 mm above the inlet, feed 100 mm at 1 mm/s, measure what is left.
+mark the filament 120 mm above the inlet, feed 100 mm at 1 mm/s (after 20 s at temperature),
+measure what is left.
 EXTRUDER_CAL_REPORT compares the tools and shows the rotation_distance that would fit. Nothing
 is written to printer.cfg.
 
@@ -10,10 +11,10 @@ Apply in ~/printer_data/config:  patch -p1 < 25-extruder-test.patch
 
 diff --git a/extruder_cal.cfg b/extruder_cal.cfg
 new file mode 100644
-index 0000000..97bfdb2
+index 0000000..8a07962
 --- /dev/null
 +++ b/extruder_cal.cfg
-@@ -0,0 +1,273 @@
+@@ -0,0 +1,275 @@
 +# zr-fixes (not a vendor file): guided extruder test, to see whether the four extruders match.
 +#
 +#   EXTRUDER_CAL [T=0..3] [TEMP=220]   start; without T a window asks for the tool
@@ -173,6 +174,8 @@ index 0000000..97bfdb2
 +        G1 Y80 F6000
 +        G1 X-13 F6000
 +        TEMPERATURE_WAIT SENSOR={heater} MINIMUM={s.temp - 2}
++        # The nozzle cooled down while the filament was marked: let it heat through first
++        G4 P20000
 +        M83
 +        G1 E100 F60
 +        M400

@@ -11,16 +11,47 @@ UNLOAD_FILAMENT works at X-13 Y232 like RETRACT_FILAMENT. The carriage moves X f
 then Y along the edge, so it never crosses the plate.
 The marker macro _ZR_LOAD_UNLOAD_MOUNTS_TOOL tells a screen program that these versions are
 installed; HelixScreen offers per-tool Load/Unload only with it.
+All three 100 mm load purges (after pushing filament in, LOAD_FILAMENT, EXTRUDE_FILAMENT) run at
+4 mm/s instead of 10 and 6.7: at 220 C the extruder could skip.
 Needs patches 03, 07, 09, 11 (same lines).
 
 Files: led_status.cfg
 Apply in ~/printer_data/config:  patch -p1 < 12-load-unload.patch
 
 diff --git a/led_status.cfg b/led_status.cfg
-index 5b0ac29..1b3e8fa 100644
+index 5b0ac29..3296004 100644
 --- a/led_status.cfg
 +++ b/led_status.cfg
-@@ -230,17 +230,30 @@ gcode:
+@@ -163,7 +163,8 @@ gcode:
+         PARK_CURRENT_TOOL
+     {% endif %}
+ 
+-# Vendor filament_insert_gcode (the 100 mm purge after an insert).
++# Vendor filament_insert_gcode (the 100 mm purge after an insert). zr-fixes: 4 mm/s (F240),
++# the vendor's 10 mm/s is about 24 mm3/s, more than PLA takes at 220 C.
+ [gcode_macro filament_insert_gcode]
+ gcode:
+     {% set T = params.T|default(0)|int %}
+@@ -172,7 +173,7 @@ gcode:
+     G1 X-13 Y80 F6000
+     M83
+     G92 E0
+-    G1 E100 F600
++    G1 E100 F240
+     M400
+     WIPE_NOZZLE
+ 
+@@ -199,7 +200,8 @@ gcode:
+     G92 E0
+     G91
+     # G1 Z-6 F2000.0
+-    G1 E{extrude_length} F400
++    # zr-fixes: 4 mm/s (was F400), as in LOAD_FILAMENT
++    G1 E{extrude_length} F240
+     G90
+     M106 S255
+     M400
+@@ -230,41 +232,80 @@ gcode:
      {% if led %}_TOOL_LED T={T} COLOR=red{% endif %}
  
  [gcode_macro LOAD_FILAMENT]
@@ -58,8 +89,10 @@ index 5b0ac29..1b3e8fa 100644
      {% if led %}_TOOL_LED T={T} COLOR=purple{% endif %}
      M83
      G92 E0
-@@ -248,23 +261,48 @@ gcode:
-     G1 E{extrude_length} F400
+     G91
+-    G1 E{extrude_length} F400
++    # zr-fixes: 4 mm/s (was F400, about 16 mm3/s; the extruder skipped while loading)
++    G1 E{extrude_length} F240
      G90
      M400
 +    # As the vendor's EXTRUDE_FILAMENT: cool to 160 with the part fan, then wipe
@@ -95,7 +128,7 @@ index 5b0ac29..1b3e8fa 100644
 +    {% set T = params.T|default(cur)|int %}
 +    {% if T < 0 or T > 3 %}
 +        {action_raise_error("UNLOAD_FILAMENT: no tool mounted. Mount a tool or give T=0..3")}
-     {% endif %}
++    {% endif %}
 +    {% set heater = 'extruder' if T == 0 else 'extruder%d' % T %}
 +    {% set target = printer[heater].target|int %}
 +    {% set TEMP = params.TEMP|default(target if target >= 180 else 220)|int %}
@@ -103,7 +136,7 @@ index 5b0ac29..1b3e8fa 100644
 +    {% if T != cur %}
 +        # Physical tool T: _CHANGE_TOOL, not the slot macro T{T} (spare-tool remap)
 +        _CHANGE_TOOL T={T}
-+    {% endif %}
+     {% endif %}
 +    ACTIVATE_EXTRUDER EXTRUDER={heater}
 +    # Where the vendor's RETRACT_FILAMENT unloads, outside the bed (same path as LOAD_FILAMENT)
 +    G90
@@ -115,7 +148,7 @@ index 5b0ac29..1b3e8fa 100644
      {% if led %}_TOOL_LED T={T} COLOR=purple{% endif %}
      M83
      G92 E0
-@@ -275,4 +313,22 @@ gcode:
+@@ -275,4 +316,22 @@ gcode:
      M400
      {% if led %}_TOOL_LED T={T} COLOR=red{% endif %}
      M104 S0 T{T}
