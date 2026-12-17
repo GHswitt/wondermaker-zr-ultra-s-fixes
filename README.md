@@ -165,6 +165,7 @@ same lines:
 | 11 LED status colors | 03, 07, 09 |
 | 12 load/unload | 03, 07, 09, 11 |
 | 14 print end | 03, 07, 09, 11 |
+| 26 insert keeps the tool | 03, 07, 09, 11, 12 |
 
 The files in [`config/`](config/) are the vendor files with all patches applied. Use them to
 read the result or to compare with your files. Don't copy `printer.cfg` over yours: this copy
@@ -210,6 +211,7 @@ sudo systemctl restart klipper
 | 20 | [Klipper starts at boot without the vendor touchscreen program](#20-klipper-starts-at-boot-without-the-vendor-touchscreen-program) | only for another screen program | systemd override (not in `install.sh`) |
 | 24 | [Z adjustment stays with its tool, safe "Save Z offset"](#24-z-adjustment-stays-with-its-tool-safe-save-z-offset) | bug | `z_adjust.cfg`, `macros.cfg`, `printer.cfg` |
 | 25 | [Guided extruder test](#25-guided-extruder-test) | feature | `extruder_cal.cfg`, `printer.cfg` |
+| 26 | [Pushing filament in keeps the tool mounted](#26-pushing-filament-in-keeps-the-tool-mounted) | comfort | `led_status.cfg` |
 
 The gaps are fixes of version 1 that are now part of another one:
 
@@ -611,6 +613,21 @@ The idea comes from `WM_ESTEP_CAL` in
 [ducati1198/WM_Ultra_Vanilla_Klipper](https://github.com/ducati1198/WM_Ultra_Vanilla_Klipper),
 which also saves the value; the code here is our own.
 
+### 26 Pushing filament in keeps the tool mounted
+
+**Problem.** Pushing filament into a tool outside a print loads and purges it. The vendor's insert
+handler then always parked the tool, even if it was on the carriage before.
+
+**Fix.** The carriage is restored afterwards, as `LOAD_FILAMENT` does (fix 12):
+
+- **The tool was mounted:** it stays mounted. It cools to 160 °C with the part fan and is wiped once
+  more.
+- **Another tool was mounted:** that one is picked up again.
+- **No tool was mounted:** the loaded tool is parked, as before.
+
+This also applies while a print is paused: the mounted tool stays on after reloading it. The paused
+case has not been tested on the printer yet.
+
 ## Findings that are not fixed here
 
 From the same review. Known issues and how to live with them.
@@ -652,7 +669,8 @@ From the same review. Known issues and how to live with them.
 - **Touchscreen Load plus pushing filament in loads twice.** Pushing filament into an empty
   active tool starts the vendor's insert handler, which loads, purges, wipes and parks the
   tool. The Load button's own `EXTRUDE_FILAMENT` then finds no tool on the carriage and fails
-  with ZRU-T016 (harmless). Simpler: after Unload, just push the new filament in until the gears
+  with ZRU-T016 (harmless). With fix 26 a mounted tool stays on, so the Load button purges a second
+  time instead. Simpler: after Unload, just push the new filament in until the gears
   grab it. This works for the active tool, outside a print.
 - **Load, unload and purge use 220 °C** (vendor). Fine for PLA and workable for PETG. For higher
   temperatures use fix 12 (`TEMP=`) or heat the tool first.

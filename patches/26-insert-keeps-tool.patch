@@ -1,0 +1,53 @@
+Pushing filament in no longer parks a tool that was mounted
+
+Pushing filament into a tool loads and purges it, and the vendor's insert handler then always
+parked it, even if it was on the carriage before. Now the carriage is restored as in
+LOAD_FILAMENT: a tool that was mounted stays there (cooled to 160 C and wiped once more), another
+tool comes back, and with no tool mounted before, the loaded one is parked as by the vendor.
+Needs patches 03, 07, 09, 11, 12 (same lines).
+
+Files: led_status.cfg
+Apply in ~/printer_data/config:  patch -p1 < 26-insert-keeps-tool.patch
+
+diff --git a/led_status.cfg b/led_status.cfg
+index 3296004..ab05def 100644
+--- a/led_status.cfg
++++ b/led_status.cfg
+@@ -140,9 +140,14 @@ insert_gcode:
+ insert_gcode:
+     _FILAMENT_INSERTED T=3
+ 
++# zr-fixes: the vendor always parked the tool at the end. Now the carriage is
++# restored as in LOAD_FILAMENT: a tool that was mounted stays, another one comes back, and
++# only with no tool mounted before is the loaded one parked.
+ [gcode_macro _FILAMENT_INSERTED]
+ gcode:
+     {% set t = params.T|int %}
++    {% set cur = printer.save_variables.variables.current_extruder|default(99)|int %}
++    {% set heater = 'extruder' if t == 0 else 'extruder%d' % t %}
+     {% set printer_state = printer.print_stats.state %}
+     {% set bed_leveling = printer["gcode_macro G29"].bed_leveling|default(False) %}
+     {% set idle_state = printer.idle_timeout.state %}
+@@ -160,7 +165,21 @@ gcode:
+         filament_insert_gcode T={t}
+         _TOOL_LED T={t} COLOR=blue
+         M104 S0 T{t}
+-        PARK_CURRENT_TOOL
++        {% if cur == t %}
++            # It stays outside its dock: cool down at the brush and wipe again, against ooze
++            M106 S255
++            TEMPERATURE_WAIT SENSOR={heater} MAXIMUM=160
++            M106 S0
++            WIPE_NOZZLE
++            {% if printer_state == "paused" %}
++                # Green again for the rest of the print
++                _ENABLE_SENSOR T={t}
++            {% endif %}
++        {% elif 0 <= cur <= 3 %}
++            _CHANGE_TOOL T={cur}
++        {% else %}
++            PARK_CURRENT_TOOL
++        {% endif %}
+     {% endif %}
+ 
+ # Vendor filament_insert_gcode (the 100 mm purge after an insert). zr-fixes: 4 mm/s (F240),
