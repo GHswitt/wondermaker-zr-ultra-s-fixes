@@ -1,0 +1,298 @@
+Tool offset calibration that rejects false touches and asks before saving
+
+The load cell board's factory firmware sometimes reports a touch in mid-air. The vendor's
+calibration accepts touches up to 0.5 mm apart and saves tool by tool without asking, so a false
+touch can end up in the tool offsets.
+ZR_CALIBRATE_TOOL_OFFSETS cleans every nozzle the same way, measures with the touches of one side
+within 0.05 mm (up to 30 retries), takes the median of 5 bed touches for the height, shows the new
+offsets with the changes (Fluidd, HelixScreen) and saves them only on Save. After an error the
+saved offsets stay unchanged. The vendor's macros are not changed.
+
+Files: printer.cfg tool_offsets.cfg
+Apply in ~/printer_data/config:  patch -p1 < 27-tool-offsets.patch
+
+diff --git a/printer.cfg b/printer.cfg
+index f350f64..36ce0b0 100644
+--- a/printer.cfg
++++ b/printer.cfg
+@@ -11,6 +11,7 @@
+ [include extruder1.cfg]
+ [include extruder2.cfg]
+ [include extruder3.cfg]
++[include tool_offsets.cfg] # zr-fixes: strict tool offset calibration with a prompt (ZR_CALIBRATE_TOOL_OFFSETS)
+ [include load_cell.cfg]
+ [include offset_calibrate.cfg]
+ [include change_macros.cfg]
+diff --git a/tool_offsets.cfg b/tool_offsets.cfg
+new file mode 100644
+index 0000000..3acc0a9
+--- /dev/null
++++ b/tool_offsets.cfg
+@@ -0,0 +1,267 @@
++# zr-fixes (not a vendor file): measure the nozzle offsets of all tools, stricter than the vendor.
++#
++#   ZR_CALIBRATE_TOOL_OFFSETS      with prompts (Fluidd, HelixScreen): asks before it starts, then
++#                                  shows the new offsets and the changes and asks whether to save
++#   SAVE_MEASURED_TOOL_OFFSETS     saves the last complete measurement (the prompt's Save button),
++#                                  possible until the next measurement or Klipper restart
++#
++# X, Y and Z of T1-T3 are measured relative to T0. Clear the bed first. The nozzle touches the
++# bed and then the sensor post at the back right from four sides, with the same moves as the
++# vendor's calibration (offset_calibrate.cfg).
++# Differences:
++# - Every nozzle is cleaned the same way: filament pulled back 5 mm, wiped at 160 and 120 C,
++#   measured at 80 C.
++# - The touches of one side must agree within 0.05 mm (vendor 0.5) and are repeated up to 30
++#   times (vendor 3). The load cell board's factory firmware sometimes reports a touch in
++#   mid-air; the vendor's calibration can accept it.
++# - Height: median of 5 touches within 0.015 mm (vendor: average of 2 within 0.02). The first
++#   touch often reads up to 0.02 mm high; the median keeps it out of the result.
++# - Saved only when asked to, all tools together, and only if every tool was measured and the
++#   values are plausible. After an error the old offsets stay, the nozzle heaters go off and the
++#   mounted tool's offset is set again.
++# T0 is the reference: if T0 itself moved, T1-T3 all show about the same difference.
++
++[gcode_macro ZR_CALIBRATE_TOOL_OFFSETS]
++description: Measure the offsets of all tools, show the changes and ask whether to save them
++gcode:
++    _TOOL_OFFSETS_IDLE
++    RESPOND TYPE=command MSG="action:prompt_end"
++    RESPOND TYPE=command MSG="action:prompt_begin Tool offsets"
++    RESPOND TYPE=command MSG="action:prompt_text Clear the bed first."
++    RESPOND TYPE=command MSG="action:prompt_text Each nozzle is heated to 200 C, wiped and measured on the bed and the sensor post. This takes about 20 minutes. Nothing is saved without asking."
++    RESPOND TYPE=command MSG="action:prompt_footer_button Start|_TOOL_OFFSETS_START|primary"
++    RESPOND TYPE=command MSG="action:prompt_footer_button Cancel|_TOOL_OFFSETS_CLOSE"
++    RESPOND TYPE=command MSG="action:prompt_show"
++
++[gcode_macro _TOOL_OFFSETS_IDLE]
++gcode:
++    {% if printer.print_stats.state in ['printing', 'paused'] %}
++        {action_raise_error("Tool offsets: not possible while a print is running or paused")}
++    {% endif %}
++
++[gcode_macro _TOOL_OFFSETS_CLOSE]
++gcode:
++    RESPOND TYPE=command MSG="action:prompt_end"
++
++# Started by a timer, so that the button's command answers at once: a screen program may report
++# a command that runs for 20 minutes as failed
++[gcode_macro _TOOL_OFFSETS_START]
++gcode:
++    _TOOL_OFFSETS_CLOSE
++    _TOOL_OFFSETS_IDLE
++    UPDATE_DELAYED_GCODE ID=_TOOL_OFFSETS_BEGIN DURATION=0.5
++
++[delayed_gcode _TOOL_OFFSETS_BEGIN]
++gcode:
++    _TOOL_OFFSETS_RUN
++
++[gcode_macro _TOOL_OFFSETS_RUN]
++variable_running: 0
++# 1: every tool was measured and nothing is saved yet
++variable_complete: 0
++variable_z0: None
++variable_z1: None
++variable_z2: None
++variable_z3: None
++variable_xy0: None
++variable_xy1: None
++variable_xy2: None
++variable_xy3: None
++gcode:
++    _TOOL_OFFSETS_IDLE
++    SET_GCODE_VARIABLE MACRO=_TOOL_OFFSETS_RUN VARIABLE=complete VALUE=0
++    {% for t in range(4) %}
++        SET_GCODE_VARIABLE MACRO=_TOOL_OFFSETS_RUN VARIABLE=z{t} VALUE=None
++        SET_GCODE_VARIABLE MACRO=_TOOL_OFFSETS_RUN VARIABLE=xy{t} VALUE=None
++    {% endfor %}
++    SET_GCODE_VARIABLE MACRO=_TOOL_OFFSETS_RUN VARIABLE=running VALUE=1
++    # Waits until this macro has finished or failed
++    UPDATE_DELAYED_GCODE ID=_TOOL_OFFSETS_AFTER DURATION=1
++    RESPOND MSG="Tool offsets: started, about 20 minutes"
++    G28
++    BED_MESH_CLEAR
++    {% for t in range(printer.save_variables.variables.thr_number|int) %}
++        COLLISION_DETECT_DISABLE
++        _CHANGE_TOOL T={t}
++        _TOOL_OFFSETS_MEASURE T={t}
++    {% endfor %}
++    _TOOL_OFFSETS_FINISH
++
++# Own macro, so that the mounted tool is read after the change
++[gcode_macro _TOOL_OFFSETS_MEASURE]
++gcode:
++    {% set t = params.T|int %}
++    {% set v = printer.save_variables.variables %}
++    {% set heater = 'extruder' if t == 0 else 'extruder%d' % t %}
++    {% set sensor = v.probe_position %}
++    {% if v.current_extruder|int != t %}
++        {action_raise_error("Tool offsets: stopped, T%d was not picked up" % t)}
++    {% endif %}
++    ACTIVATE_EXTRUDER EXTRUDER={heater}
++    # Clean nozzle: at the brush, pull the filament back, wipe at 160 and 120 C, cool to 80 C
++    G90
++    G1 Z10 F600
++    G0 Y240 F12000
++    G0 X-13 F12000
++    SET_HEATER_TEMPERATURE HEATER={heater} TARGET=200
++    TEMPERATURE_WAIT SENSOR={heater} MINIMUM=198
++    M83
++    G1 E-5 F1800
++    M400
++    SET_HEATER_TEMPERATURE HEATER={heater} TARGET=0
++    M106 S255
++    TEMPERATURE_WAIT SENSOR={heater} MAXIMUM=160
++    WIPE_NOZZLE
++    TEMPERATURE_WAIT SENSOR={heater} MAXIMUM=120
++    WIPE_NOZZLE
++    TEMPERATURE_WAIT SENSOR={heater} MAXIMUM=80
++    M106 S0
++    # As the vendor's CALIBRATE_TOOL_OFFSET: touch the bed for the height, then the post
++    BED_MESH_CLEAR
++    SET_GCODE_OFFSET X=0 Y=0 Z=0
++    G1 X150 Y135 F9600
++    # Not tighter: good touches repeat within 0.003 mm, but the vendor's probe.py never gives up
++    PROBE SAMPLES=5 SAMPLES_RESULT=median SAMPLES_TOLERANCE=0.015
++    _TOOL_OFFSETS_STORE_Z T={t}
++    G0 Z15 F300
++    _APPLY_PRE_Z_OFFSET T={t}
++    G0 X{sensor[0]} F9600
++    G0 Y{sensor[1]} F9600
++    M400
++    SET_COLLISION_THRESHOLD THRESHOLD=12.0 WINDOW=2 ACTION=shutdown
++    COLLISION_DETECT_ENABLE
++    {% if t == 0 %}
++        TOOL_LOCATE_SENSOR SAMPLES_TOLERANCE=0.05 SAMPLES_TOLERANCE_RETRIES=30
++    {% else %}
++        TOOL_CALIBRATE_TOOL_OFFSET SAMPLES_TOLERANCE=0.05 SAMPLES_TOLERANCE_RETRIES=30
++    {% endif %}
++    COLLISION_DETECT_DISABLE
++    G0 Y250 F9600
++    _TOOL_OFFSETS_STORE_XY T={t}
++
++# Own macros, so that the results are read after the measurement
++[gcode_macro _TOOL_OFFSETS_STORE_Z]
++gcode:
++    SET_GCODE_VARIABLE MACRO=_TOOL_OFFSETS_RUN VARIABLE=z{params.T|int} VALUE={'%.6f' % printer.probe.last_z_result}
++
++[gcode_macro _TOOL_OFFSETS_STORE_XY]
++gcode:
++    {% set t = params.T|int %}
++    {% set x, y, z = printer.tools_calibrate.last_result %}
++    SET_GCODE_VARIABLE MACRO=_TOOL_OFFSETS_RUN VARIABLE=xy{t} VALUE="({'%.6f' % x},{'%.6f' % y})"
++    _TOOL_OFFSETS_REPORT T={t}
++    RESPOND TYPE=command MSG="action:notify Tool offsets: T{t} measured ({t + 1} of {printer.save_variables.variables.thr_number|int})"
++
++[gcode_macro _TOOL_OFFSETS_REPORT]
++gcode:
++    {% set t = params.T|int %}
++    {% set r = printer['gcode_macro _TOOL_OFFSETS_RUN'] %}
++    {% set x, y = r['xy%d' % t] %}
++    {% if t == 0 %}
++        RESPOND MSG="T0: reference, sensor at X{'%.3f' % x} Y{'%.3f' % y}, bed at Z{'%.3f' % r.z0}"
++    {% else %}
++        {% set z = r['z%d' % t] - r.z0 %}
++        {% set sx, sy, sz = printer.save_variables.variables['t%d_offset' % t] %}
++        RESPOND MSG="T{t}: measured X{'%+.3f' % x} Y{'%+.3f' % y} Z{'%+.3f' % z}, saved X{'%+.3f' % sx} Y{'%+.3f' % sy} Z{'%+.3f' % sz}, difference X{'%+.3f' % (x - sx)} Y{'%+.3f' % (y - sy)} Z{'%+.3f' % (z - sz)} mm"
++    {% endif %}
++
++[gcode_macro _TOOL_OFFSETS_FINISH]
++gcode:
++    {% set r = printer['gcode_macro _TOOL_OFFSETS_RUN'] %}
++    {% for t in range(printer.save_variables.variables.thr_number|int) %}
++        {% if r['xy%d' % t] is none or r['z%d' % t] is none %}
++            {action_raise_error("Tool offsets: T%d has no result" % t)}
++        {% endif %}
++    {% endfor %}
++    SET_GCODE_VARIABLE MACRO=_TOOL_OFFSETS_RUN VARIABLE=complete VALUE=1
++    SET_GCODE_VARIABLE MACRO=_TOOL_OFFSETS_RUN VARIABLE=running VALUE=0
++    # The measurement sets the offset to 0: back to the mounted tool's own
++    _OFFSET_SET
++    RESPOND MSG="Tool offsets: finished, nothing is saved yet. To save: SAVE_MEASURED_TOOL_OFFSETS"
++    _TOOL_OFFSETS_ASK
++
++[gcode_macro _TOOL_OFFSETS_ASK]
++gcode:
++    {% set r = printer['gcode_macro _TOOL_OFFSETS_RUN'] %}
++    {% set ns = namespace(bad=[]) %}
++    RESPOND TYPE=command MSG="action:prompt_end"
++    RESPOND TYPE=command MSG="action:prompt_begin Save the new tool offsets?"
++    RESPOND TYPE=command MSG="action:prompt_text New offsets in mm. In brackets: change from the saved ones."
++    {% for t in range(1, printer.save_variables.variables.thr_number|int) %}
++        {% set x, y = r['xy%d' % t] %}
++        {% set z = r['z%d' % t] - r.z0 %}
++        {% set sx, sy, sz = printer.save_variables.variables['t%d_offset' % t] %}
++        RESPOND TYPE=command MSG="action:prompt_text T{t}: X {'%+.3f (%+.3f)' % (x, x - sx)}  Y {'%+.3f (%+.3f)' % (y, y - sy)}  Z {'%+.3f (%+.3f)' % (z, z - sz)}"
++        {% if x|abs > 2 or y|abs > 2 or z|abs > 1 %}
++            {% set ns.bad = ns.bad + ['T%d' % t] %}
++        {% endif %}
++    {% endfor %}
++    {% if ns.bad %}
++        RESPOND TYPE=command MSG="action:prompt_text Cannot be saved: {ns.bad|join(', ')} more than 2 mm (X, Y) or 1 mm (Z) off T0. Check the nozzles and the sensor post."
++        RESPOND TYPE=command MSG="action:prompt_footer_button Close|_TOOL_OFFSETS_CLOSE"
++    {% else %}
++        RESPOND TYPE=command MSG="action:prompt_footer_button Save|SAVE_MEASURED_TOOL_OFFSETS|primary"
++        RESPOND TYPE=command MSG="action:prompt_footer_button Discard|_TOOL_OFFSETS_CLOSE"
++    {% endif %}
++    RESPOND TYPE=command MSG="action:prompt_show"
++
++# All or nothing: every tool is checked before the first one is saved
++[gcode_macro SAVE_MEASURED_TOOL_OFFSETS]
++description: Save the offsets of the last complete tool offset measurement
++gcode:
++    _TOOL_OFFSETS_CLOSE
++    _TOOL_OFFSETS_IDLE
++    {% set r = printer['gcode_macro _TOOL_OFFSETS_RUN'] %}
++    {% set tools = range(1, printer.save_variables.variables.thr_number|int) %}
++    {% if r.complete != 1 %}
++        {action_raise_error("Tool offsets: no complete measurement to save")}
++    {% endif %}
++    {% for t in tools %}
++        {% set xy, z = r['xy%d' % t], r['z%d' % t] - r.z0 %}
++        {% if xy[0]|abs > 2 or xy[1]|abs > 2 or z|abs > 1 %}
++            {action_raise_error("Tool offsets: T%d is more than 2 mm (X, Y) or 1 mm (Z) off T0, nothing was saved" % t)}
++        {% endif %}
++    {% endfor %}
++    {% for t in tools %}
++        SAVE_T_OFFSET T={t} X={r['xy%d' % t][0]} Y={r['xy%d' % t][1]} Z={'%.6f' % (r['z%d' % t] - r.z0)}
++    {% endfor %}
++    SET_GCODE_VARIABLE MACRO=_TOOL_OFFSETS_RUN VARIABLE=complete VALUE=0
++    # Live Z adjustments were made against the old offsets (z_adjust.cfg, if installed)
++    {% if 'gcode_macro _Z_LIVE' in printer %}
++        _Z_LIVE RESET=1
++    {% endif %}
++    # Not homed (motors off): the next tool change sets the offset
++    {% if 'xyz' in printer.toolhead.homed_axes %}
++        _OFFSET_SET
++    {% endif %}
++    RESPOND MSG="Tool offsets: X, Y and Z of all tools saved"
++
++# Runs after the macro, also after an error. The decision is in a macro of its own: this one is
++# rendered before it waits for the running command.
++[delayed_gcode _TOOL_OFFSETS_AFTER]
++gcode:
++    _TOOL_OFFSETS_CLEANUP
++
++[gcode_macro _TOOL_OFFSETS_CLEANUP]
++gcode:
++    {% if printer['gcode_macro _TOOL_OFFSETS_RUN'].running == 1 %}
++        RESPOND TYPE=error MSG="Tool offsets: stopped by an error, nothing was saved"
++        RESPOND TYPE=command MSG="action:prompt_end"
++        RESPOND TYPE=command MSG="action:prompt_begin Tool offsets: stopped"
++        RESPOND TYPE=command MSG="action:prompt_text The measurement was stopped by an error. The saved offsets are unchanged. The reason is in the console."
++        RESPOND TYPE=command MSG="action:prompt_footer_button Close|_TOOL_OFFSETS_CLOSE"
++        RESPOND TYPE=command MSG="action:prompt_show"
++        SET_GCODE_VARIABLE MACRO=_TOOL_OFFSETS_RUN VARIABLE=running VALUE=0
++        COLLISION_DETECT_DISABLE
++        {% for t in range(printer.save_variables.variables.thr_number|int) %}
++            SET_HEATER_TEMPERATURE HEATER={'extruder' if t == 0 else 'extruder%d' % t} TARGET=0
++        {% endfor %}
++        M106 S0
++        {% if 'xyz' in printer.toolhead.homed_axes %}
++            # Away from the post before the offset moves the nozzle
++            G91
++            G1 Z10 F600
++            G90
++            _OFFSET_SET
++        {% endif %}
++    {% endif %}

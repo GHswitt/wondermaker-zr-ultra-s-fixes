@@ -24,7 +24,7 @@ patch for a Klipper module.
 | Path | What |
 |---|---|
 | [`patches/`](patches/) | One patch per fix, numbered in the order they build on each other |
-| [`config/`](config/) | The resulting config files (vendor files with all fixes, plus five new files) |
+| [`config/`](config/) | The resulting config files (vendor files with all fixes, plus six new files) |
 | [`klipper/extras/zr_case_light.py`](klipper/extras/zr_case_light.py) | Klipper module for the case light (fix 07) |
 | [`klipper/patches/09-runout-message.patch`](klipper/patches/09-runout-message.patch) | Patch for the vendor's `filament_switch_sensor.py` (fix 09) |
 | [`system/99-zr-case-light.rules`](system/99-zr-case-light.rules) | udev rule for the case light (fix 07) |
@@ -104,10 +104,11 @@ What the installer does:
 4. Keeps the current files on the printer in `~/zr-fixes-backup/<date>-<time>/`, and on your PC
    in `work/`.
 5. Uploads the changed and new config files (`case_light.cfg`, `tool_swap.cfg`,
-   `led_status.cfg`, `z_adjust.cfg`, `extruder_cal.cfg`) and `zr-fixes-version.txt` with the
-   installed version, installs `zr_case_light.py` into `~/klipper/klippy/extras/` and the udev
-   rule into `/etc/udev/rules.d/`, and patches `filament_switch_sensor.py` in the same `extras`
-   folder. When removing, it deletes the added files and restores the vendor's module.
+   `led_status.cfg`, `z_adjust.cfg`, `extruder_cal.cfg`, `tool_offsets.cfg`) and
+   `zr-fixes-version.txt` with the installed version, installs `zr_case_light.py` into
+   `~/klipper/klippy/extras/` and the udev rule into `/etc/udev/rules.d/`, and patches
+   `filament_switch_sensor.py` in the same `extras` folder. When removing, it deletes the added
+   files and restores the vendor's module.
 6. Restarts Klipper and waits until it reports `ready`.
 
 Your calibration is untouched: the SAVE_CONFIG block of `printer.cfg` (input shaper, PID, probe
@@ -212,6 +213,7 @@ sudo systemctl restart klipper
 | 24 | [Z adjustment stays with its tool, safe "Save Z offset"](#24-z-adjustment-stays-with-its-tool-safe-save-z-offset) | bug | `z_adjust.cfg`, `macros.cfg`, `printer.cfg` |
 | 25 | [Guided extruder test](#25-guided-extruder-test) | feature | `extruder_cal.cfg`, `printer.cfg` |
 | 26 | [Pushing filament in keeps the tool mounted](#26-pushing-filament-in-keeps-the-tool-mounted) | comfort | `led_status.cfg` |
+| 27 | [Stricter tool offset calibration](#27-stricter-tool-offset-calibration) | feature | `tool_offsets.cfg`, `printer.cfg` |
 
 The gaps are fixes of version 1 that are now part of another one:
 
@@ -657,8 +659,49 @@ handler then always parked the tool, even if it was on the carriage before.
 - **Another tool was mounted:** that one is picked up again.
 - **No tool was mounted:** the loaded tool is parked, as before.
 
-This also applies while a print is paused: the mounted tool stays on after reloading it. The paused
-case has not been tested on the printer yet.
+This also applies while a print is paused: the mounted tool stays on after reloading it.
+
+### 27 Stricter tool offset calibration
+
+**Problem.** The tool offsets (X, Y and Z of T1-T3 relative to T0) are measured by touching the bed
+and the sensor post at the back right with each nozzle. With its factory firmware, our load cell
+board sometimes reported a touch while the nozzle was still in the air: 30 of 77 touches in one
+run. The vendor's calibration accepts touches that are up to 0.5 mm apart, so a false one can end up
+in the result, and it saves each tool without asking. Parts printed with two tools then don't line
+up. On our printer the saved offset of T3 was off by 0.23 mm in X and 0.13 mm in Y; we don't know
+whether a false touch caused it.
+
+**Fix.** `ZR_CALIBRATE_TOOL_OFFSETS` measures all tools with the same moves, but more strictly:
+
+- Every nozzle is cleaned the same way: heated to 200 °C, filament pulled back 5 mm, wiped at 160
+  and 120 °C. It is measured at 80 °C.
+- The touches on one side of the post must agree within 0.05 mm. If they don't, that side is
+  measured again, up to 30 times; after that, the calibration stops.
+- The height is the median of 5 touches on the bed.
+- Nothing is saved without asking.
+
+How to use it:
+
+1. Clear the bed and run `ZR_CALIBRATE_TOOL_OFFSETS` from the console or the macro list. Fluidd and
+   HelixScreen show the prompts.
+2. Press **Start**. It takes about 20 minutes.
+3. A prompt shows the new offsets and, in brackets, the change from the saved ones. **Save** stores
+   them for all tools, **Discard** keeps the old ones. To only check the offsets, press **Discard**.
+4. After saving, watch the first layer of T1-T3 in the next print, because their heights may have
+   changed too.
+
+If the prompt is gone, `SAVE_MEASURED_TOOL_OFFSETS` saves the last measurement until the next one
+or a Klipper restart. Values more than 2 mm (X, Y) or 1 mm (Z) from T0 can't be saved. After an
+error the saved offsets stay as they were, and the nozzle heaters are switched off.
+
+T0 is the reference. If all three tools show about the same change, T0 itself has moved.
+
+The vendor's calibration macros are unchanged.
+
+**Load cell firmware (optional).** The macro rejects false touches but doesn't prevent them.
+[ducati1198/wm-load-cell-mcu](https://github.com/ducati1198/wm-load-cell-mcu) has a newer firmware
+for the load cell board. With its V3 we still got 29 false touches of 274, all rejected by the macro.
+Flashing is at your own risk and not part of this repository.
 
 ## Findings that are not fixed here
 

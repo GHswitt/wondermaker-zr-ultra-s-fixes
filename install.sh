@@ -32,7 +32,7 @@ PASS=${ZR_SUDO_PASS:-TM88888}
 DIR=$(cd "$(dirname "$0")" && pwd)
 CFG=printer_data/config                       # relative to the printer user's home
 VENDOR_FILES=(printer.cfg macros.cfg change_macros.cfg change_extruder.cfg)
-NEW_FILES=(case_light.cfg tool_swap.cfg led_status.cfg z_adjust.cfg extruder_cal.cfg)
+NEW_FILES=(case_light.cfg tool_swap.cfg led_status.cfg z_adjust.cfg extruder_cal.cfg tool_offsets.cfg)
 VERSION=2                                     # raise it when a published patch changes
 VERSION_FILE=zr-fixes-version.txt             # in the config folder: the installed version
 MODULE=klipper/klippy/extras/zr_case_light.py
@@ -132,6 +132,12 @@ for f in "${FILES[@]}"; do
     if ! "${SSH[@]}" "cat ~/$CFG/$f" > "$WORK/orig/$f" 2>/dev/null; then
         if [ $REMOVE = 1 ] && ! grep -q 'zr-fixes' "$WORK/orig/printer.cfg"; then
             die "the fixes are not installed (no zr-fixes marker in printer.cfg)"
+        fi
+        # A file added to this version after the installation isn't there to remove.
+        if [ $REMOVE = 1 ] && [[ " ${NEW_FILES[*]} " = *" $f "* ]] \
+                && "${SSH[@]}" "[ ! -e ~/$CFG/$f ]" 2>/dev/null; then
+            rm -f "$WORK/orig/$f"
+            continue
         fi
         die "cannot read ~/$CFG/$f on the printer"
     fi
