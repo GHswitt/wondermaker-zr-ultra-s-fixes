@@ -519,6 +519,11 @@ example to run another screen program such as HelixScreen. **Don't combine it wi
 program:** with both starting at boot, the printer can lose its head configuration (step 2
 below).
 
+HelixScreen's installer enables Klipper itself since 1.2.0-beta.1
+([#2336](https://github.com/prestonbrown/helixscreen/pull/2336)). With it, this fix only adds the
+wait for the CAN bus. If you installed HelixScreen with an older version, updating it doesn't
+enable Klipper afterwards: install this fix, or run `sudo systemctl enable klipper` once.
+
 **Problem.** The vendor ships `klipper.service` disabled. At boot the touchscreen program
 starts Klipper (`systemctl restart klipper`) after four steps of its own. Disable the program
 and the printer comes up without Klipper: Moonraker and the web interface run, but the printer
@@ -553,7 +558,8 @@ ssh t13dp@<printer-ip> 'sudo install -D -m 644 /tmp/zr-wait-can0.conf /etc/syste
 Undo: `sudo systemctl disable klipper`, delete the override, `sudo systemctl daemon-reload`.
 **Before you turn the vendor program back on** (for a firmware update, or for good), run
 `sudo systemctl disable klipper`, because of step 2 above. Enable it again when you switch
-back. A firmware update or factory reset may
+back. With HelixScreen installed, use the commands under
+[Switching to the vendor program and back](#switching-to-the-vendor-program-and-back). A firmware update or factory reset may
 disable `klipper.service` again: check `systemctl is-enabled klipper` after one.
 
 ### 24 Z adjustment stays with its tool, safe "Save Z offset"
@@ -807,12 +813,12 @@ python tools/zr-remote-screen.py <printer-ip> [--scale 2] [--fps 8]
 program on our printer since 2026-12-12: faster, about 5 % of one core at idle against the
 vendor program's 50-95 %.
 
-**You need HelixScreen 1.2.0-alpha.12 or newer** (as of 2026-12-16, on the Dev update channel only).
-It is the first version with support for this printer
+**You need HelixScreen 1.2.0-beta.1 or newer** (as of 2026-12-19 a pre-release, on the Beta update
+channel). It supports this printer
 ([prestonbrown/helixscreen#2311](https://github.com/prestonbrown/helixscreen/pull/2311)): detection,
 bed mesh, Z offset, Load/Unload and mount/park for each tool, and the start-phase display. The
 stable 1.1 versions run too, but take the ZR for another printer and offer no per-tool Load/Unload.
-We run our own build of the same support, not the alpha itself.
+We run our own build of the same support.
 
 HelixScreen has an
 [install guide for the ZR Ultra-S](https://github.com/prestonbrown/helixscreen/blob/main/docs/user/guide/install-zr-ultra-s.md).
@@ -823,23 +829,44 @@ From this repository, a printer without the vendor program needs:
 - **fix 11**: the toolhead LEDs follow the filament switches;
 - **fix 12**: Load/Unload for every tool, with the marker the ZR support looks for;
 - **fix 07**: the case light works without the vendor program;
-- **fix 20**: Klipper starts at boot. Install it *before* the first reboot without the vendor
-  program.
+- **fix 20**: Klipper starts at boot, after the CAN bus is up. If HelixScreen's installer didn't
+  enable Klipper (see below), install it *before* the first reboot without the vendor program.
 
 HelixScreen's installer (`install.sh` from its release) recognises `makerbase-client` and
 disables it, and adds no Moonraker update entry here (the vendor's Moonraker is too old for
-it). Up to 1.2.0-alpha.12 it does not enable Klipper: that is fix 20. Later versions will enable it
-([#2336](https://github.com/prestonbrown/helixscreen/pull/2336)); fix 20 also makes Klipper wait for
-the CAN bus.
+it). Since 1.2.0-beta.1 it also enables Klipper at boot and lists that in its plan; older versions
+don't. Check with `systemctl is-enabled klipper`. Fix 20 does the same and also makes Klipper wait
+for the CAN bus.
 
 Lost without the vendor program:
 - power-loss recovery (the vendor's version applies mesh and tool offsets twice anyway);
 - the air filter fan switching on by itself during ABS prints: put `SET_FAN_SPEED FAN=air_fan
   SPEED=1` in the ABS filament profile's start G-code, or `M106 P3 S255` from the slicer;
-- firmware and MCU updates: turn the vendor program back on for an update
-  (`sudo systemctl disable klipper; sudo systemctl disable --now helixscreen; sudo systemctl
-  enable --now makerbase-client`), then switch back (`sudo systemctl disable --now
-  makerbase-client; sudo systemctl enable klipper; sudo systemctl enable --now helixscreen`).
+- firmware and MCU updates: turn the vendor program back on for an update, see below.
+
+### Switching to the vendor program and back
+
+HelixScreen's installer adds a systemd override that keeps the vendor program from starting while
+HelixScreen is installed. `systemctl enable --now makerbase-client` alone then starts nothing and
+shows no error, so remove the override first. On the printer, with no print running:
+
+```bash
+sudo systemctl disable klipper
+sudo systemctl disable --now helixscreen
+sudo rm -f /etc/systemd/system/makerbase-client.service.d/helixscreen-competing.conf
+sudo systemctl daemon-reload
+sudo systemctl enable --now makerbase-client
+```
+
+Keep the first line: see step 2 under
+[fix 20](#20-klipper-starts-at-boot-without-the-vendor-touchscreen-program). After the update,
+switch back:
+
+```bash
+sudo systemctl disable --now makerbase-client
+sudo systemctl enable klipper
+sudo systemctl enable --now helixscreen
+```
 
 ### HelixScreen plugin: Spare tools
 
