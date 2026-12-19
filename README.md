@@ -167,6 +167,7 @@ same lines:
 | 12 load/unload | 03, 07, 09, 11 |
 | 14 print end | 03, 07, 09, 11 |
 | 26 insert keeps the tool | 03, 07, 09, 11, 12 |
+| 28 purge | 03, 07, 09, 11, 12 |
 
 The files in [`config/`](config/) are the vendor files with all patches applied. Use them to
 read the result or to compare with your files. Don't copy `printer.cfg` over yours: this copy
@@ -214,6 +215,7 @@ sudo systemctl restart klipper
 | 25 | [Guided extruder test](#25-guided-extruder-test) | feature | `extruder_cal.cfg`, `printer.cfg` |
 | 26 | [Pushing filament in keeps the tool mounted](#26-pushing-filament-in-keeps-the-tool-mounted) | comfort | `led_status.cfg` |
 | 27 | [Stricter tool offset calibration](#27-stricter-tool-offset-calibration) | feature | `tool_offsets.cfg`, `printer.cfg` |
+| 28 | [Purge beside the bed](#28-purge-beside-the-bed) | feature, for HelixScreen | `led_status.cfg` |
 
 The gaps are fixes of version 1 that are now part of another one:
 
@@ -709,6 +711,28 @@ The vendor's calibration macros are unchanged.
 for the load cell board. With its V3 we still got 29 false touches of 274, all rejected by the macro.
 Flashing is at your own risk and not part of this repository.
 
+### 28 Purge beside the bed
+
+**Problem.** HelixScreen's **Purge** button runs a macro named `PURGE` if there is one. The vendor's
+configuration has none. The button then pushes out 50 mm of filament at up to 10 mm/s wherever the
+head stands, which can be over the plate, and doesn't wipe the nozzle.
+
+**Fix.** A `PURGE` macro for the tool on the carriage. HelixScreen finds it by its name; there is
+nothing to set up. It also works from Fluidd or the console. It:
+
+1. homes X and Y if needed and moves to X−13 Y80, on the same path as `LOAD_FILAMENT` (fix 12);
+2. heats to `PURGE_TEMP`, which HelixScreen fills in. Without it: the tool's current target if that
+   is at least 180 °C, else 220 °C;
+3. purges 50 mm at 4 mm/s (`variable_extrude_length` changes the length);
+4. cools to 160 °C with the part fan, wipes the nozzle and turns the heater off.
+
+It stops with an error while a print is running or with no tool mounted. While a print is paused it
+is allowed, and `RESUME` heats the tool again; the paused case has not been tested on the printer
+yet.
+
+If you change the macro, keep `PURGE_TEMP` its only parameter. With another one, HelixScreen asks
+for the values at every purge.
+
 ## Findings that are not fixed here
 
 From the same review. Known issues and how to live with them.
@@ -828,6 +852,7 @@ From this repository, a printer without the vendor program needs:
   Machine G-code > end G-code); the vendor program used to send it after each print;
 - **fix 11**: the toolhead LEDs follow the filament switches;
 - **fix 12**: Load/Unload for every tool, with the marker the ZR support looks for;
+- **fix 28**: the Purge button purges beside the bed, not wherever the head stands;
 - **fix 07**: the case light works without the vendor program;
 - **fix 20**: Klipper starts at boot, after the CAN bus is up. If HelixScreen's installer didn't
   enable Klipper (see below), install it *before* the first reboot without the vendor program.
