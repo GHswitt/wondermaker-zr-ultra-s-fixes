@@ -12,7 +12,7 @@ Files: printer.cfg
 Apply in ~/printer_data/config:  patch -p1 < 02-heater-safety.patch
 
 diff --git a/printer.cfg b/printer.cfg
-index e42e66a..d0296d2 100644
+index 8b32d1b..6725f41 100644
 --- a/printer.cfg
 +++ b/printer.cfg
 @@ -115,7 +115,8 @@ pwm_cycle_time:0.1
@@ -65,19 +65,24 @@ index e42e66a..d0296d2 100644
  max_temp: 120
  pwm_cycle_time:0.1
  
-@@ -432,11 +437,18 @@ recover_velocity: 50.0
+@@ -432,7 +437,6 @@ recover_velocity: 50.0
  [idle_timeout]
  timeout: 600
  gcode:
 -    M118 Idle timeout, all heaters off
      {% set thr_number = printer.save_variables.variables.thr_number|int %}
      {% for i in range(thr_number) %}
-         M104 T{i} S0
+         {% if i == 0 %}
+@@ -441,6 +445,16 @@ gcode:
+             SET_HEATER_TEMPERATURE HEATER=extruder{i} TARGET=0
+         {% endif %}
      {% endfor %}
 +    # zr-fixes: bed and chamber off too, except while a print is paused
 +    {% if printer.print_stats.state != "paused" %}
 +        M140 S0
-+        SET_HEATER_TEMPERATURE HEATER=chamber TARGET=0
++        {% if 'heater_generic chamber' in printer %}
++            SET_HEATER_TEMPERATURE HEATER=chamber TARGET=0
++        {% endif %}
 +        M118 Idle timeout, all heaters off
 +    {% else %}
 +        M118 Idle timeout, hotends off (paused: bed and chamber stay on)
