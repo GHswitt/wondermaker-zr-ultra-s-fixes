@@ -721,8 +721,8 @@ head stands, which can be over the plate, and doesn't wipe the nozzle.
 nothing to set up. It also works from Fluidd or the console. It:
 
 1. homes X and Y if needed and moves to X−13 Y80, on the same path as `LOAD_FILAMENT` (fix 12);
-2. heats to `PURGE_TEMP`, which HelixScreen fills in. Without it: the tool's current target if that
-   is at least 180 °C, else 220 °C;
+2. heats to `PURGE_TEMP`, which HelixScreen fills in (180–300 °C; other values are refused).
+   Without it: the tool's current target if that is at least 180 °C, else 220 °C;
 3. purges 50 mm at 4 mm/s (`variable_extrude_length` changes the length);
 4. cools to 160 °C with the part fan, wipes the nozzle and turns the heater off.
 
