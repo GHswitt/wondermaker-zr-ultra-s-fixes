@@ -173,6 +173,7 @@ same lines:
 | 28 purge | 03, 07, 09, 11, 12 |
 | 29 LED refresh | 03, 07, 09, 11 |
 | 30 RESUME return | 03, 07, 09 |
+| 32 bed down to Z 200 | 03, 07, 09, 11, 14 |
 
 The files in [`config/`](config/) are the vendor files with all patches applied. Use them to
 read the result or to compare with your files. Don't copy `printer.cfg` over yours: this copy
@@ -224,6 +225,7 @@ sudo systemctl restart klipper
 | 29 | [The active tool turns green again](#29-the-active-tool-turns-green-again) | bug | `led_status.cfg` |
 | 30 | [RESUME returns across, then straight down](#30-resume-returns-across-then-straight-down) | print quality | `macros.cfg` |
 | 31 | [Z stepper current 1.0 A against ZRU-C013](#31-z-stepper-current-10-a-against-zru-c013) | reliability | `printer.cfg` |
+| 32 | [Bed down to Z 200 after a print](#32-bed-down-to-z-200-after-a-print) | comfort | `macros.cfg` |
 
 The gaps are fixes of version 1 that are now part of another one:
 
@@ -517,7 +519,8 @@ replace `;PRINT_END` with `PRINT_END`. Files sliced before still end without it 
 program isn't running.
 
 **Bed.** `PRINT_END` and `CANCEL_PRINT` lowered the bed only 10 mm. Now they lower it 50 mm, still
-capped at the bottom endstop (Z 300), which makes it easier to take the print out.
+capped at the bottom endstop (Z 300), which makes it easier to take the print out. Fix 32 lowers
+it further, to at least Z 200.
 
 ### 16 Calibration: leveling homes Z, Z offset with T0
 
@@ -791,6 +794,18 @@ From [switch87](https://github.com/switch87)'s fork.
 
 **Fix.** `[tmc2209 stepper_z] run_current: 1.0`, as WonderMaker's after-sales team advises against
 this error. System 1.0.71 shipped with 1.0 A.
+
+### 32 Bed down to Z 200 after a print
+
+From [switch87](https://github.com/switch87)'s fork.
+
+**Problem.** After a low print, the 50 mm drop of fix 14 leaves the bed high up, close under the
+toolheads, and the print is hard to reach.
+
+**Fix.** `PRINT_END` and `CANCEL_PRINT` lower the bed 50 mm and at least to Z 200, never past the
+bottom endstop (Z 300). A tall print still goes 50 mm further down. The value is
+`variable_end_z: 200` in `[gcode_macro PRINT_END]` in `macros.cfg`; for one session:
+`SET_GCODE_VARIABLE MACRO=PRINT_END VARIABLE=end_z VALUE=250`.
 
 ## Findings that are not fixed here
 
