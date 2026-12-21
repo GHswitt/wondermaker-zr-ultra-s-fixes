@@ -1,0 +1,24 @@
+Z stepper current 1.0 A against ZRU-C013 (vendor advice)
+
+With the Z motor at 1.2 A, a print can stop with ZRU-C013 ("Z-axis motor identification error").
+WonderMaker's after-sales team advises 1.0 A against it. System 1.0.71 shipped with 1.0 A.
+From switch87's fork.
+
+Files: printer.cfg
+Apply in ~/printer_data/config:  patch -p1 < 31-z-current.patch
+
+diff --git a/printer.cfg b/printer.cfg
+index 5ef8da8..5bb42f0 100644
+--- a/printer.cfg
++++ b/printer.cfg
+@@ -251,7 +251,9 @@ stealthchop_threshold:0
+ 
+ [tmc2209 stepper_z]       ##Z1
+ uart_pin: PC1
+-run_current: 1.2
++# zr-fixes: 1.0 A (was 1.2), WonderMaker's advice against ZRU-C013. System 1.0.71
++# shipped with 1.0.
++run_current: 1.0
+ interpolate: True
+ stealthchop_threshold: 999999
+ driver_SGTHRS: 120

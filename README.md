@@ -223,6 +223,7 @@ sudo systemctl restart klipper
 | 28 | [Purge beside the bed](#28-purge-beside-the-bed) | feature, for HelixScreen | `led_status.cfg` |
 | 29 | [The active tool turns green again](#29-the-active-tool-turns-green-again) | bug | `led_status.cfg` |
 | 30 | [RESUME returns across, then straight down](#30-resume-returns-across-then-straight-down) | print quality | `macros.cfg` |
+| 31 | [Z stepper current 1.0 A against ZRU-C013](#31-z-stepper-current-10-a-against-zru-c013) | reliability | `printer.cfg` |
 
 The gaps are fixes of version 1 that are now part of another one:
 
@@ -780,6 +781,16 @@ the new green.
 
 **Fix.** `RESUME` moves at the raised height to the print position at 150 mm/s, then straight
 down at 15 mm/s. Both cases use the same move.
+
+### 31 Z stepper current 1.0 A against ZRU-C013
+
+From [switch87](https://github.com/switch87)'s fork.
+
+**Problem.** With the Z motor at 1.2 A, a print can stop with
+`ZRU-C013: Z-axis motor identification error`.
+
+**Fix.** `[tmc2209 stepper_z] run_current: 1.0`, as WonderMaker's after-sales team advises against
+this error. System 1.0.71 shipped with 1.0 A.
 
 ## Findings that are not fixed here
 
