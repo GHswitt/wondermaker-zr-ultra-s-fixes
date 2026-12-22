@@ -1,0 +1,64 @@
+Print end and cancel lower the bed to at least Z 200
+
+Fix 14 lowers the bed 50 mm after a print or a cancel. After a low print that leaves the bed
+high up, close under the toolheads, and the print is hard to reach. Now the bed goes down 50 mm
+and at least to Z 200 (PRINT_END's variable_end_z), never past the bottom endstop (Z 300). A tall
+print still goes 50 mm further down. From switch87's fork.
+Needs patches 03, 07, 09, 11, 14 (same lines).
+
+Files: macros.cfg
+Apply in ~/printer_data/config:  patch -p1 < 32-end-bed-lower.patch
+
+diff --git a/macros.cfg b/macros.cfg
+index 753d384..e7b76f0 100644
+--- a/macros.cfg
++++ b/macros.cfg
+@@ -125,6 +125,10 @@ gcode:
+ # vendor touchscreen client sends it after every print, or by hand) only reports.
+ # START_PRINT clears the flag.
+ variable_done: False
++# zr-fixes: after a print or cancel the bed goes down at least to this Z, so the
++# print comes out easily. Z 300 is the bottom. Change it for one session with
++# SET_GCODE_VARIABLE MACRO=PRINT_END VARIABLE=end_z VALUE=<z>
++variable_end_z: 200
+ gcode:
+     {% if printer['gcode_macro PRINT_END'].done %}
+     RESPOND MSG="PRINT_END already ran for this print"
+@@ -140,9 +144,15 @@ gcode:
+         {% set z_max = printer.configfile.settings.stepper_z.position_endstop|int %}
+         {% set current_z = printer.gcode_move.position.z|int %}
+         G90
+-        # zr-fixes: lower the bed 50 mm (was 10), capped at the bottom endstop
+-        {% if (current_z+50) < z_max %}
+-            G1 Z{current_z+50} F6000
++        # zr-fixes: lower the bed 50 mm (was 10) and at least to PRINT_END's end_z, capped
++        # at the bottom endstop
++        {% set end_z = printer['gcode_macro PRINT_END'].end_z|int %}
++        {% set target_z = current_z + 50 %}
++        {% if target_z < end_z %}
++            {% set target_z = end_z %}
++        {% endif %}
++        {% if target_z < z_max %}
++            G1 Z{target_z} F6000
+         {% else %}
+             G1 Z{z_max} F6000
+         {% endif %}
+@@ -441,9 +451,15 @@ gcode:
+         {% set z_max = printer.configfile.settings.stepper_z.position_endstop|int %}
+         {% set current_z = printer.gcode_move.position.z|int %}
+         G90
+-        # zr-fixes: lower the bed 50 mm (was 10), capped at the bottom endstop
+-        {% if (current_z+50) < z_max %}
+-            G1 Z{current_z+50} F6000
++        # zr-fixes: lower the bed 50 mm (was 10) and at least to PRINT_END's end_z, capped
++        # at the bottom endstop
++        {% set end_z = printer['gcode_macro PRINT_END'].end_z|int %}
++        {% set target_z = current_z + 50 %}
++        {% if target_z < end_z %}
++            {% set target_z = end_z %}
++        {% endif %}
++        {% if target_z < z_max %}
++            G1 Z{target_z} F6000
+         {% else %}
+             G1 Z{z_max} F6000
+         {% endif %}
