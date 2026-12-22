@@ -3,6 +3,10 @@ Heaters: idle timeout also covers bed and chamber; detect an open thermistor
 1. The vendor's [idle_timeout] switched off only the four hotends, so a bed or chamber heated
 outside a print (manual preheat, aborted start) stayed on indefinitely. Now both are switched
 off too, unless a print is paused (the print stays stuck to the bed; RESUME reheats the bed).
+The chamber only where it exists ([heater_generic chamber], from zru-s.cfg).
+Made for the [idle_timeout] of System 1.1.13. A printer.cfg kept from an older firmware turns
+the hotends off with "M104 T{i} S0" instead; replace that line with the 1.1.13 lines first
+(README, fix 02).
 2. min_temp 0 instead of -100 on the four hotends and the bed. An open thermistor reads about
 -99.6 C, which -100 accepts. Only verify_heater caught it, after up to 30 s at full power on a
 cold start. Now Klipper shuts down at once. Side effect: Klipper won't start in a room below
@@ -12,7 +16,7 @@ Files: printer.cfg
 Apply in ~/printer_data/config:  patch -p1 < 02-heater-safety.patch
 
 diff --git a/printer.cfg b/printer.cfg
-index 8b32d1b..6725f41 100644
+index c3d2d6d..7c3aae0 100644
 --- a/printer.cfg
 +++ b/printer.cfg
 @@ -115,7 +115,8 @@ pwm_cycle_time:0.1

@@ -12,7 +12,7 @@ Files: printer.cfg tool_offsets.cfg
 Apply in ~/printer_data/config:  patch -p1 < 27-tool-offsets.patch
 
 diff --git a/printer.cfg b/printer.cfg
-index f350f64..36ce0b0 100644
+index 9fc9998..5ef8da8 100644
 --- a/printer.cfg
 +++ b/printer.cfg
 @@ -11,6 +11,7 @@

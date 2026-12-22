@@ -28,7 +28,7 @@ index 69daf33..d3afe3e 100644
          {% set MESH_MIN_X = params.MESH_MIN_X|float %}
          {% set MESH_MIN_Y = params.MESH_MIN_Y|float %}
 diff --git a/printer.cfg b/printer.cfg
-index df5fae2..520c8e8 100644
+index c78e453..2684998 100644
 --- a/printer.cfg
 +++ b/printer.cfg
 @@ -13,6 +13,7 @@

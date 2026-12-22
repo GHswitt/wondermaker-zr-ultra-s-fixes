@@ -10,7 +10,7 @@ Files: printer.cfg
 Apply in ~/printer_data/config:  patch -p1 < 04-mainboard-fan.patch
 
 diff --git a/printer.cfg b/printer.cfg
-index d0296d2..57712e8 100644
+index 7c3aae0..7feb527 100644
 --- a/printer.cfg
 +++ b/printer.cfg
 @@ -294,7 +294,13 @@ tachometer_poll_interval: 0.0001

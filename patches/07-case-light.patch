@@ -26,7 +26,7 @@ index 0000000..c797627
 +# Light on after power-on (not after a Klipper restart once it was switched).
 +power_on_state: on
 diff --git a/printer.cfg b/printer.cfg
-index 57712e8..67172c4 100644
+index 7feb527..8bf67cb 100644
 --- a/printer.cfg
 +++ b/printer.cfg
 @@ -16,6 +16,7 @@

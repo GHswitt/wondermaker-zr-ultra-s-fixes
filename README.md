@@ -127,7 +127,9 @@ git pull
 
 Already pulled? The installer then stops, changes nothing and shows the commands to go back to the
 old version for the removal. Everything installed before version 2 is `v1` (`git checkout v1`, or
-[download it](https://github.com/GHswitt/wondermaker-zr-ultra-s-fixes/tree/v1)).
+[download it](https://github.com/GHswitt/wondermaker-zr-ultra-s-fixes/tree/v1)). Version 3
+(2026-12-22) changed fixes 02 and 28; what was installed with version 2 is `v2`
+([download it](https://github.com/GHswitt/wondermaker-zr-ultra-s-fixes/tree/v2)).
 
 All or nothing on purpose: the installer has no per-fix selection. To pick single fixes, apply
 their patches by hand (next section).
@@ -248,7 +250,27 @@ heater switched on outside a print (manual preheat, aborted start) stayed on ind
 
 **Fix.** After the 10-minute idle timeout the bed (`M140 S0`) and the chamber heater are
 switched off as well, except while a print is paused. During a pause both stay on with no time
-limit, so the print stays stuck to the bed. `RESUME` reheats the bed but not the chamber.
+limit, so the print stays stuck to the bed. `RESUME` reheats the bed but not the chamber. The
+chamber heater is switched off only if the printer has one (`[heater_generic chamber]`, from
+`zru-s.cfg`).
+
+**An older `[idle_timeout]`.** The patch is made for the `[idle_timeout]` of System 1.1.13, which a
+fresh install and Restore Factory Settings write. A printer updated from an older firmware may
+still have the older version, which turns the hotends off with `M104 T{i} S0`
+(`grep -n "M104 T{i} S0" printer.cfg` in the config folder finds it). Fix 02 then doesn't apply,
+and the installer stops without changing anything. Replace that line with the lines of 1.1.13,
+then install:
+
+```
+        {% if i == 0 %}
+            SET_HEATER_TEMPERATURE HEATER=extruder TARGET=0
+        {% else %}
+            SET_HEATER_TEMPERATURE HEATER=extruder{i} TARGET=0
+        {% endif %}
+```
+
+This is worth doing without the fixes too: the vendor's `M104` maps `T` through the slot mapping,
+so after the slots were remapped, the old line can miss a hotend.
 
 **Open thermistor, problem.** `min_temp: -100` on the four hotends and the bed. An open (broken or
 unplugged) thermistor reads about -99.6 °C, inside that range. Only `verify_heater` noticed it: on

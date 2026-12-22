@@ -5,7 +5,7 @@ then the button pushes out 50 mm at up to 10 mm/s wherever the head stands, also
 PURGE moves to X-13 Y80 like LOAD_FILAMENT (fix 12), purges 50 mm at 4 mm/s, cools to 160 C with
 the part fan, wipes the nozzle and turns the heater off. It refuses while a print is running or
 with no tool mounted. PURGE_TEMP defaults to the tool's current target if it is at least 180 C,
-else 220; an explicit value outside 180-300 C is refused instead of heating to 0 C.
+else 220; a value outside 180-300 C is refused (an empty or invalid one used to become 0 C).
 Needs patches 03, 07, 09, 11, 12 (same lines).
 
 Files: led_status.cfg

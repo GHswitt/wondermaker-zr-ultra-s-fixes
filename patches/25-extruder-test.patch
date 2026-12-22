@@ -291,7 +291,7 @@ index 0000000..8a07962
 +        RESPOND MSG="Extruder test ended"
 +    {% endif %}
 diff --git a/printer.cfg b/printer.cfg
-index 520c8e8..f350f64 100644
+index 2684998..9fc9998 100644
 --- a/printer.cfg
 +++ b/printer.cfg
 @@ -3,6 +3,7 @@

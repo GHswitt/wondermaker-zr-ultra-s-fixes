@@ -12,7 +12,7 @@ Files: led_status.cfg
 Apply in ~/printer_data/config:  patch -p1 < 29-led-refresh.patch
 
 diff --git a/led_status.cfg b/led_status.cfg
-index ede99ca..19f8b85 100644
+index 2d96538..1725ffe 100644
 --- a/led_status.cfg
 +++ b/led_status.cfg
 @@ -61,11 +61,20 @@ gcode:

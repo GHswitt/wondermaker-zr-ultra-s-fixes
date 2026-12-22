@@ -322,7 +322,7 @@ index 1632c42..fd4288b 100644
      SDCARD_RESET_FILE
  
 diff --git a/printer.cfg b/printer.cfg
-index 1c6186c..df5fae2 100644
+index a4cb12e..c78e453 100644
 --- a/printer.cfg
 +++ b/printer.cfg
 @@ -18,6 +18,7 @@
