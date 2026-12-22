@@ -33,6 +33,7 @@ patch for a Klipper module.
 | [`install.sh`](install.sh) | Install or remove all fixes over SSH |
 | [`backup-zr.sh`](backup-zr.sh) | Back up the printer to your PC over SSH |
 | [`tools/zr-remote-screen.py`](tools/zr-remote-screen.py) | Show and operate the printer's touchscreen from your PC |
+| [`tools/translate-messages.py`](tools/translate-messages.py) | [Show the vendor's Chinese console messages in English](#tool-vendor-messages-in-english) |
 
 ## Requirements
 
@@ -168,6 +169,8 @@ same lines:
 | 14 print end | 03, 07, 09, 11 |
 | 26 insert keeps the tool | 03, 07, 09, 11, 12 |
 | 28 purge | 03, 07, 09, 11, 12 |
+| 29 LED refresh | 03, 07, 09, 11 |
+| 30 RESUME return | 03, 07, 09 |
 
 The files in [`config/`](config/) are the vendor files with all patches applied. Use them to
 read the result or to compare with your files. Don't copy `printer.cfg` over yours: this copy
@@ -216,6 +219,8 @@ sudo systemctl restart klipper
 | 26 | [Pushing filament in keeps the tool mounted](#26-pushing-filament-in-keeps-the-tool-mounted) | comfort | `led_status.cfg` |
 | 27 | [Stricter tool offset calibration](#27-stricter-tool-offset-calibration) | feature | `tool_offsets.cfg`, `printer.cfg` |
 | 28 | [Purge beside the bed](#28-purge-beside-the-bed) | feature, for HelixScreen | `led_status.cfg` |
+| 29 | [The active tool turns green again](#29-the-active-tool-turns-green-again) | bug | `led_status.cfg` |
+| 30 | [RESUME returns across, then straight down](#30-resume-returns-across-then-straight-down) | print quality | `macros.cfg` |
 
 The gaps are fixes of version 1 that are now part of another one:
 
@@ -733,6 +738,27 @@ yet.
 If you change the macro, keep `PURGE_TEMP` its only parameter. With another one, HelixScreen asks
 for the values at every purge.
 
+### 29 The active tool turns green again
+
+**Problem.** While printing or paused, the LED watch of fix 11 left the active tool alone, so a
+color set over its green stayed. Reloading the active tool during a pause (`LOAD_FILAMENT` or
+pushing filament in) left it blue, and a Fluidd page sends old colors back once the LED's color
+window was opened there.
+
+**Fix.** While printing or paused, the active tool's LED is checked every 2 seconds and set green
+again if it isn't. The work moved into its own macro, `_LED_REFRESH`: the `delayed_gcode` read the
+printer state before it waited for a running macro, so after a filament insert it set blue over
+the new green.
+
+### 30 RESUME returns across, then straight down
+
+**Problem.** The vendor's `RESUME` returned to the print position with all axes at once at
+60 mm/s, so the nozzle came down diagonally over the print. After a tool swap during the pause
+(fix 09) the return was diagonal too.
+
+**Fix.** `RESUME` moves at the raised height to the print position at 150 mm/s, then straight
+down at 15 mm/s. Both cases use the same move.
+
 ## Findings that are not fixed here
 
 From the same review. Known issues and how to live with them.
@@ -830,6 +856,32 @@ python tools/zr-remote-screen.py <printer-ip> [--scale 2] [--fps 8]
 - It reads the framebuffer (`/dev/fb0`), so it shows what the vendor program draws. A screen
   program that draws through DRM instead of fbdev leaves a stale frame there. One touch point
   only (no pinch).
+
+HelixScreen draws through DRM, so this tool doesn't work with it. Use HelixScreen's own screen
+sharing instead: turn it on under Settings > Connection > Screen Sharing, then open
+`http://<printer-ip>/helixscreen/screen/` in a browser on your network.
+
+## Tool: vendor messages in English
+
+Many of the vendor's console messages, errors and macro descriptions are in Chinese.
+[`tools/translate-messages.py`](tools/translate-messages.py) replaces them with English texts, in
+four Klipper files (collision detection, tool offset calibration, MCU errors, `SAVE_CONFIG`) and
+four config files (`macros.cfg`, `change_macros.cfg`, `offset_calibrate.cfg`, `test_macro.cfg`).
+Comments and texts that only go to `klippy.log` stay Chinese. It works with or without the fixes
+installed, before or after them.
+
+```bash
+scp tools/translate-messages.py t13dp@<printer-ip>:
+ssh t13dp@<printer-ip> 'python3 translate-messages.py ~/klipper/klippy ~/printer_data/config'
+ssh t13dp@<printer-ip> 'sudo systemctl restart klipper'
+```
+
+It prints what it changed and each text it didn't find. Running it again changes nothing. Klipper
+has to be restarted as a service: `RESTART` doesn't reload Klipper's Python files. To put the
+Chinese texts back, run it with `--undo` and restart Klipper again.
+
+A firmware update or Restore Factory Settings brings the Chinese texts back; run it again
+afterwards.
 
 ## Using HelixScreen instead of the vendor touchscreen program
 
