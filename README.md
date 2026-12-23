@@ -129,7 +129,9 @@ Already pulled? The installer then stops, changes nothing and shows the commands
 old version for the removal. Everything installed before version 2 is `v1` (`git checkout v1`, or
 [download it](https://github.com/GHswitt/wondermaker-zr-ultra-s-fixes/tree/v1)). Version 3
 (2026-12-22) changed fixes 02 and 28; what was installed with version 2 is `v2`
-([download it](https://github.com/GHswitt/wondermaker-zr-ultra-s-fixes/tree/v2)).
+([download it](https://github.com/GHswitt/wondermaker-zr-ultra-s-fixes/tree/v2)). Version 4
+(2026-12-23) changed fix 01; what was installed with version 3 is `v3`
+([download it](https://github.com/GHswitt/wondermaker-zr-ultra-s-fixes/tree/v3)).
 
 All or nothing on purpose: the installer has no per-fix selection. To pick single fixes, apply
 their patches by hand (next section).
@@ -241,10 +243,14 @@ never runs. After each change the slicer's first move inherits the macro's last 
 `F800` (13 mm/s), instead of the slicer's travel speed. On a print with 413 tool changes that
 added about 44 minutes.
 
-**Fix.** Defines both variables. A new macro `_CHANGE_TOOL_RETURN` restores the saved position
-and feed rate, only once per change (also after the vendor's automatic retry) and only after a
-successful lock. After a failed change the head stays at the docks, and the vendor's retry or
-pause runs as before.
+**Fix.** Defines both variables. A new macro `_CHANGE_TOOL_RETURN` restores the saved position,
+only once per change (also after the vendor's automatic retry) and only after a successful lock.
+After a failed change the head stays at the docks, and the vendor's retry or pause runs as before.
+The saved state can't restore the feed rate: the macro raises Z at `F800` before saving it. So
+`_CHANGING_TOOL` reads the slicer's feed rate when the change starts and sets it again after
+lowering Z. Versions 1 to 3 lacked this part: the return to the print was fast, but the slicer's
+next moves without `F` still ran at 13 mm/s
+([#4](https://github.com/GHswitt/wondermaker-zr-ultra-s-fixes/issues/4)).
 
 ### 02 Heater safety: idle timeout, open thermistor
 

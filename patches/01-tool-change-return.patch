@@ -6,12 +6,14 @@ runs. The slicer's first move after every Tn then inherits _descend_z's F800 (13
 about 44 minutes on a print with 413 tool changes. This defines both variables and adds
 _CHANGE_TOOL_RETURN, which restores the saved state once per change (also after the
 vendor's retry) and only after a successful lock.
+The saved state already holds _raise_z's F800, so _CHANGING_TOOL reads the slicer's
+feedrate before it raises Z and sets it again after lowering Z (from version 4, issue #4).
 
 Files: change_macros.cfg
 Apply in ~/printer_data/config:  patch -p1 < 01-tool-change-return.patch
 
 diff --git a/change_macros.cfg b/change_macros.cfg
-index 602973e..d399e4e 100644
+index 602973e..6c70894 100644
 --- a/change_macros.cfg
 +++ b/change_macros.cfg
 @@ -251,7 +251,8 @@ gcode:
@@ -24,7 +26,7 @@ index 602973e..d399e4e 100644
      # 判断保存值
      _check_current_extruder_value
      
-@@ -296,6 +297,10 @@ gcode:
+@@ -296,6 +297,13 @@ gcode:
      {% set target_tool = params.T|int %}
      {% set current_tool = printer.save_variables.variables.current_extruder %}
      {% set retry = printer['gcode_macro _CHECK_CHANGE_TOOL'].retry %}
@@ -32,10 +34,13 @@ index 602973e..d399e4e 100644
 +    # slicer's next travel inherited _descend_z's F800 (13 mm/s).
 +    {% set printer_state = printer.print_stats.state %}
 +    {% set save_position = printer['gcode_macro _CHANGE_TOOL'].save_position|int %}
++    # Fix: the slicer's feedrate (last F, mm/min), read before _raise_z sets F800. The state
++    # saved below already holds that F800, so RESTORE_GCODE_STATE can't bring it back.
++    {% set slicer_f = printer.gcode_move.speed|float %}
      # 回零判断
      {% if "xy" not in printer.toolhead.homed_axes or retry == 1 %}
          G28 X Y
-@@ -313,8 +318,12 @@ gcode:
+@@ -313,8 +321,12 @@ gcode:
              SAVE_VARIABLE VARIABLE=changing_tool VALUE=1
  
              # 保存当前XY坐标
@@ -49,7 +54,7 @@ index 602973e..d399e4e 100644
              {% endif %}
  
              # 恢复速度为100%
-@@ -327,9 +336,7 @@ gcode:
+@@ -327,13 +339,15 @@ gcode:
              _LOCK_TOOL T={target_tool}
  
              # 恢复XY坐标
@@ -60,11 +65,20 @@ index 602973e..d399e4e 100644
  
              # 下降Z轴
              _descend_z
-@@ -341,6 +348,17 @@ gcode:
+ 
++            # Fix: back to the slicer's feedrate, else its next moves without F run at
++            # F800 (13 mm/s)
++            G1 F{slicer_f}
++
+             # 恢复换头前速度
+             M220 S{current_speed * 100}
+ 
+@@ -341,6 +355,18 @@ gcode:
          {% endif %}
      {% endif %}
  
-+# Return to the pre-change position (still 2 mm up) and restore the slicer's feedrate.
++# Return to the pre-change position (still 2 mm up). The feedrate it restores is
++# _raise_z's F800; _CHANGING_TOOL sets the slicer's afterwards.
 +# A separate macro so fail_flag is read after the unlock/lock ran, not when
 +# _CHANGING_TOOL was rendered: after a failed change the head stays at the docks and
 +# _CHECK_CHANGE_TOOL retries or pauses as before.
