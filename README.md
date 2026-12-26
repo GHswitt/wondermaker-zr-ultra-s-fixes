@@ -29,6 +29,7 @@ patch for a Klipper module.
 | [`klipper/patches/09-runout-message.patch`](klipper/patches/09-runout-message.patch) | Patch for the vendor's `filament_switch_sensor.py` (fix 09) |
 | [`system/99-zr-case-light.rules`](system/99-zr-case-light.rules) | udev rule for the case light (fix 07) |
 | [`system/klipper.service.d/zr-wait-can0.conf`](system/klipper.service.d/zr-wait-can0.conf) | systemd override: Klipper starts at boot without the vendor touchscreen program (fix 20) |
+| [`docs/print-start.md`](docs/print-start.md) | The new print start of fix 34 in detail: order, settings, how to turn it off |
 | [`helixscreen/plugins/spare-tool/`](helixscreen/plugins/spare-tool/) | [HelixScreen plugin](#helixscreen-plugin-spare-tools) to choose spare tools on the touchscreen (for fix 09) |
 | [`install.sh`](install.sh) | Install or remove all fixes over SSH |
 | [`backup-zr.sh`](backup-zr.sh) | Back up the printer to your PC over SSH |
@@ -179,6 +180,7 @@ same lines:
 | 30 RESUME return | 03, 07, 09 |
 | 32 bed down to Z 200 | 03, 07, 09, 11, 14 |
 | 33 chamber light power device | 07 |
+| 34 print start with the first tool | 03, 07, 09, 10, 11, 14, 24, 32 |
 
 The files in [`config/`](config/) are the vendor files with all patches applied. Use them to
 read the result or to compare with your files. Don't copy `printer.cfg` over yours: this copy
@@ -232,6 +234,7 @@ sudo systemctl restart klipper
 | 31 | [Z stepper current 1.0 A against ZRU-C013](#31-z-stepper-current-10-a-against-zru-c013) | reliability | `printer.cfg` |
 | 32 | [Bed down to Z 200 after a print](#32-bed-down-to-z-200-after-a-print) | comfort | `macros.cfg` |
 | 33 | [Chamber light from Fluidd and OrcaSlicer](#33-chamber-light-from-fluidd-and-orcaslicer) | feature | `case_light.cfg`, `moonraker.conf` |
+| 34 | [Print start with the first tool](#34-print-start-with-the-first-tool) | speed, first layer, safety | `macros.cfg` |
 
 The gaps are fixes of version 1 that are now part of another one:
 
@@ -425,6 +428,7 @@ for a full heat-up of 30-60 s.
 heats in its dock to a standby 140 °C (or the print temperature, if that is lower) while T0 homes
 and probes. The `M109` after the pickup heats it the rest of the way. Not when the first tool is T0
 itself. Only to 140 °C, because the tool waits 2.9-6.1 minutes (median 4.5 over 12 prints here).
+Fix 34 replaces this part: the first tool then homes and probes itself.
 
 **Bed, problem.** The bed sensor reaches the target before the plate does, and the plate still bends
 while it heats through. The mesh was measured right then.
@@ -457,7 +461,7 @@ The vendor uses each tool's RGB LED only for blue (filament present), red (empty
 | green | the active tool while printing or paused, if it has filament |
 
 An empty tool stays red even when it is active. That is normal for an empty T0 at every print
-start: the printer homes and probes with T0, also when the print doesn't use it.
+start: the printer homes and probes with T0, also when the print doesn't use it (not with fix 34).
 
 Colors are set only when the tool is on the carriage. `PRINT_END` and `CANCEL_PRINT` set the
 green tool back to blue or red. After a spare switch (fix 09) the empty tool shows red. The
@@ -838,6 +842,32 @@ tab, which shows Fluidd for this printer.
 Moonraker reads `moonraker.conf` only when it starts, so the installer restarts Moonraker before
 Klipper. The light can be switched during a print.
 
+### 34 Print start with the first tool
+
+> This changes what the printer does at the start of **every** print. Read
+> [docs/print-start.md](docs/print-start.md) first: the full order, the reasons, all settings, what
+> to check at the first print, and what has been tested.
+
+**Problem.** `START_PRINT` homes and probes with T0, also when the print starts with another tool:
+two extra tool changes. The bed heats with no tool near it. With a heated chamber, OrcaSlicer's
+`M191` holds up everything until the chamber is warm. And if a tool isn't picked up, the vendor's
+macro goes on and probes the bed without a nozzle.
+
+**Fix.** `START_PRINT` now
+
+1. homes and picks up the tool that prints first; if that fails, the print stops with an error;
+2. brings the bed up to 2 mm below it, so the heat of the bed and the chamber warms the tool;
+3. waits for the chamber, then for the bed. The bed starts heating only when the chamber is warm, so
+   the two don't draw full power together. Without a chamber it heats from the start;
+4. heats the nozzle to 140 °C beside the bed, wipes it and probes the bed with the same tool. The
+   tool's saved Z offset is taken off, so the mesh is the one T0 would measure.
+
+**Clear the bed before every print:** the bed now comes up close to the nozzle right after homing.
+
+**Turn it off** with `variable_bed_heat_z: 0` in `[gcode_macro START_PRINT]` (`macros.cfg`), or until
+the next restart with `SET_GCODE_VARIABLE MACRO=START_PRINT VARIABLE=bed_heat_z VALUE=0`. The old
+start with T0 is then back completely.
+
 ## Findings that are not fixed here
 
 From the same review. Known issues and how to live with them.
@@ -893,7 +923,8 @@ From the same review. Known issues and how to live with them.
   accelerations near those values where corners matter.
 - **`START_PRINT` ignores its `CHAMBER` parameter.** For heated-chamber prints (ABS/ASA), use the
   slicer's chamber temperature control or add `M191 S<temp>` to the start G-code. `M191` also
-  waits for a hot chamber to cool down to the target.
+  waits for a hot chamber to cool down to the target. With fix 34, an `M191` before `START_PRINT`
+  only starts the heater; `START_PRINT` waits, and doesn't wait for cooling down.
 - **The exhaust/filter fan (`M106 P3`) runs only if the slicer's "air filtration" is enabled**
   in the filament profile.
 
