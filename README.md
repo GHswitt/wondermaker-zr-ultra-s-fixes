@@ -24,7 +24,7 @@ patch for a Klipper module.
 | Path | What |
 |---|---|
 | [`patches/`](patches/) | One patch per fix, numbered in the order they build on each other |
-| [`config/`](config/) | The resulting config files (vendor files with all fixes, plus six new files) |
+| [`config/`](config/) | The resulting config files (vendor files with all fixes, plus six new files); `moonraker.conf` only has fix 33 |
 | [`klipper/extras/zr_case_light.py`](klipper/extras/zr_case_light.py) | Klipper module for the case light (fix 07) |
 | [`klipper/patches/09-runout-message.patch`](klipper/patches/09-runout-message.patch) | Patch for the vendor's `filament_switch_sensor.py` (fix 09) |
 | [`system/99-zr-case-light.rules`](system/99-zr-case-light.rules) | udev rule for the case light (fix 07) |
@@ -91,16 +91,16 @@ The script checks each archive after the download.
 ./install.sh <printer-ip> --remove     # remove them again
 ```
 
-Options: `--yes` skips the confirmation prompt. `--no-restart` skips the Klipper restart; the
-changes then take effect at the next restart.
+Options: `--yes` skips the confirmation prompt. `--no-restart` skips the restart of Moonraker and
+Klipper; the changes then take effect at the next restart.
 
 What the installer does:
 
 1. Checks SSH, `sudo`, the print state and the firmware version.
-2. Downloads `printer.cfg`, `macros.cfg`, `change_macros.cfg`, `change_extruder.cfg` and the
-   Klipper module `filament_switch_sensor.py`, and applies all patches to the local copies. If
-   any patch doesn't apply, it stops, and nothing on the printer has changed. When removing, it
-   reverses the patches in reverse order.
+2. Downloads `printer.cfg`, `macros.cfg`, `change_macros.cfg`, `change_extruder.cfg`,
+   `moonraker.conf` and the Klipper module `filament_switch_sensor.py`, and applies all patches to
+   the local copies. If any patch doesn't apply, it stops, and nothing on the printer has changed.
+   When removing, it reverses the patches in reverse order.
 3. Shows which files change and asks before writing.
 4. Keeps the current files on the printer in `~/zr-fixes-backup/<date>-<time>/`, and on your PC
    in `work/`.
@@ -110,7 +110,8 @@ What the installer does:
    `~/klipper/klippy/extras/` and the udev rule into `/etc/udev/rules.d/`, and patches
    `filament_switch_sensor.py` in the same `extras` folder. When removing, it deletes the added
    files and restores the vendor's module.
-6. Restarts Klipper and waits until it reports `ready`.
+6. Restarts Moonraker if `moonraker.conf` changed (fix 33), then Klipper, and waits until Klipper
+   reports `ready`.
 
 Your calibration is untouched: the SAVE_CONFIG block of `printer.cfg` (input shaper, PID, probe
 offset, meshes), `saved_variables.cfg` (tool offsets, dock positions) and the CAN UUIDs in
@@ -158,7 +159,8 @@ patch -p1 --dry-run < 01-tool-change-return.patch   # check first
 patch -p1 < 01-tool-change-return.patch
 ```
 
-Then restart Klipper (`RESTART` in the console, or `sudo systemctl restart klipper` for fix 07). To
+Then restart Klipper (`RESTART` in the console, or `sudo systemctl restart klipper` for fix 07;
+fix 33 also needs `sudo systemctl restart moonraker`). To
 take a patch out again: `patch -p1 -R < <file>`, with the same file you applied. `patch` may leave
 a `macros.cfg.orig` behind; you can delete it.
 
@@ -176,6 +178,7 @@ same lines:
 | 29 LED refresh | 03, 07, 09, 11 |
 | 30 RESUME return | 03, 07, 09 |
 | 32 bed down to Z 200 | 03, 07, 09, 11, 14 |
+| 33 chamber light power device | 07 |
 
 The files in [`config/`](config/) are the vendor files with all patches applied. Use them to
 read the result or to compare with your files. Don't copy `printer.cfg` over yours: this copy
@@ -228,6 +231,7 @@ sudo systemctl restart klipper
 | 30 | [RESUME returns across, then straight down](#30-resume-returns-across-then-straight-down) | print quality | `macros.cfg` |
 | 31 | [Z stepper current 1.0 A against ZRU-C013](#31-z-stepper-current-10-a-against-zru-c013) | reliability | `printer.cfg` |
 | 32 | [Bed down to Z 200 after a print](#32-bed-down-to-z-200-after-a-print) | comfort | `macros.cfg` |
+| 33 | [Chamber light from Fluidd and OrcaSlicer](#33-chamber-light-from-fluidd-and-orcaslicer) | feature | `case_light.cfg`, `moonraker.conf` |
 
 The gaps are fixes of version 1 that are now part of another one:
 
@@ -344,7 +348,8 @@ CASE_LIGHT_TOGGLE
 ```
 
 The light also appears as `output_pin case_light` (status `value`, `SET_PIN PIN=case_light
-VALUE=1`), so screen programs that show Klipper's output pins can switch it.
+VALUE=1`), so screen programs that show Klipper's output pins can switch it. Fix 33 adds a switch
+for it in Fluidd and OrcaSlicer.
 
 Three parts:
 
@@ -812,6 +817,26 @@ toolheads, and the print is hard to reach.
 bottom endstop (Z 300). A tall print still goes 50 mm further down. The value is
 `variable_end_z: 200` in `[gcode_macro PRINT_END]` in `macros.cfg`; for one session:
 `SET_GCODE_VARIABLE MACRO=PRINT_END VARIABLE=end_z VALUE=250`.
+
+### 33 Chamber light from Fluidd and OrcaSlicer
+
+**Problem.** Fix 07 switches the case light only with commands. Fluidd shows buttons for macros,
+not for commands, so there was no button for the light in Fluidd, nor in OrcaSlicer's **Device**
+tab, which shows Fluidd for this printer.
+
+**Fix.** Two parts:
+
+- `moonraker.conf` gets a Moonraker power device `chamber_light` on `output_pin case_light`.
+  Fluidd shows it in its power menu (the power icon at the top), with an on/off switch, also inside
+  OrcaSlicer. Moonraker's power API switches it as well:
+  `POST /machine/device_power/device` with `{"device": "chamber_light", "action": "toggle"}`.
+- `case_light.cfg` gets the macro `WM_CHAMBER_LIGHT STATE=on|off|toggle` (`VALUE=1`/`0` also
+  works). That is the name the [WM Device plugin for
+  OrcaSlicer](https://github.com/ducati1198/wm-orca-slicer-plugin) looks for, so its Light button
+  switches the light through Klipper. In Fluidd it is a macro button.
+
+Moonraker reads `moonraker.conf` only when it starts, so the installer restarts Moonraker before
+Klipper. The light can be switched during a print.
 
 ## Findings that are not fixed here
 

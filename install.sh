@@ -6,10 +6,11 @@
 #   HOST          the printer's IP address or host name (required), e.g. 192.168.1.50
 #   (default)     install: apply every patch in patches/ to the printer's config, add the
 #                 case light module and udev rule, patch Klipper's filament sensor module,
-#                 restart Klipper
-#   --remove      remove: reverse every patch, delete the added files, restart Klipper
+#                 restart Moonraker (only if moonraker.conf changed) and Klipper
+#   --remove      remove: reverse every patch, delete the added files, restart as above
 #   --yes         don't ask before writing to the printer
-#   --no-restart  don't restart Klipper (the changes take effect at the next restart)
+#   --no-restart  don't restart Moonraker and Klipper (the changes take effect at the next
+#                 restart)
 #
 # All or nothing: the printer's config files are downloaded and the patches are applied to
 # the local copies first. Only if every patch applies cleanly is anything written to the
@@ -31,7 +32,7 @@ USER_=${ZR_USER:-t13dp}
 PASS=${ZR_SUDO_PASS:-TM88888}
 DIR=$(cd "$(dirname "$0")" && pwd)
 CFG=printer_data/config                       # relative to the printer user's home
-VENDOR_FILES=(printer.cfg macros.cfg change_macros.cfg change_extruder.cfg)
+VENDOR_FILES=(printer.cfg macros.cfg change_macros.cfg change_extruder.cfg moonraker.conf)
 NEW_FILES=(case_light.cfg tool_swap.cfg led_status.cfg z_adjust.cfg extruder_cal.cfg tool_offsets.cfg)
 VERSION=4                                     # raise it when a published patch changes
 VERSION_FILE=zr-fixes-version.txt             # in the config folder: the installed version
@@ -214,7 +215,10 @@ if [ $REMOVE = 1 ]; then
 else
     echo "  new      ~/$MODULE, $RULE"
 fi
-[ $RESTART = 1 ] && echo "  then restart Klipper" || echo "  no Klipper restart (--no-restart)"
+if cmp -s "$WORK/orig/moonraker.conf" "$WORK/new/moonraker.conf"; then MOONRAKER=0; else MOONRAKER=1; fi
+if [ $RESTART = 0 ]; then echo "  no restart (--no-restart)"
+elif [ $MOONRAKER = 1 ]; then echo "  then restart Moonraker and Klipper"
+else echo "  then restart Klipper"; fi
 echo
 if [ $YES = 0 ]; then
     read -r -p "Write these changes to the printer? [y/N] " answer
@@ -272,6 +276,19 @@ else
 fi
 
 # ---------------------------------------------------------------- restart
+# Moonraker reads moonraker.conf (fix 33) only at its start. Restart it first, so it is back
+# and waiting when Klipper starts, as at boot.
+if [ $RESTART = 1 ] && [ $MOONRAKER = 1 ]; then
+    log "Restarting Moonraker"
+    "${SSH[@]}" "$SUDO systemctl restart moonraker" || die "restarting Moonraker failed"
+    for _ in $(seq 1 30); do
+        sleep 2
+        moonraker "server/info" | grep -q '"result"' && break
+    done
+    moonraker "server/info" | grep -q '"result"' \
+        || die "Moonraker does not answer after 60 s. Undo: ./install.sh $HOST --remove, or copy the files from ~/$RB back"
+    log "Moonraker is back"
+fi
 if [ $RESTART = 1 ]; then
     log "Restarting Klipper"
     "${SSH[@]}" "$SUDO systemctl restart klipper" || die "restarting Klipper failed"

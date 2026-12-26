@@ -1,0 +1,58 @@
+Chamber light: Moonraker power device chamber_light and macro WM_CHAMBER_LIGHT
+
+The case light of fix 07 could only be switched with commands. Fluidd shows no button for
+commands that are not macros, so OrcaSlicer's Device tab (which shows Fluidd) had no way to
+switch it. This adds a Moonraker power device "chamber_light" on Klipper's output_pin case_light:
+Fluidd shows it in its power menu, and Moonraker's power API (/machine/device_power) can switch
+it. The macro WM_CHAMBER_LIGHT STATE=on|off|toggle is the name ducati1198's WM Device plugin for
+OrcaSlicer looks for, so its Light button works too. Moonraker reads moonraker.conf only at its
+start: restart Moonraker as well (install.sh does).
+Needs patch 07 (case_light.cfg).
+
+Copyright (C) 2026 Gert Pellin, GPL-3.0
+
+Files: case_light.cfg moonraker.conf
+Apply in ~/printer_data/config:  patch -p1 < 33-chamber-light-power.patch
+
+diff --git a/case_light.cfg b/case_light.cfg
+index c797627..4197b12 100644
+--- a/case_light.cfg
++++ b/case_light.cfg
+@@ -5,3 +5,23 @@
+ [zr_case_light]
+ # Light on after power-on (not after a Klipper restart once it was switched).
+ power_on_state: on
++
++# zr-fixes: WM_CHAMBER_LIGHT STATE=on|off|toggle, the chamber light macro that
++# OrcaSlicer's WM Device plugin calls. VALUE=1/0 works too.
++[gcode_macro WM_CHAMBER_LIGHT]
++description: Chamber light STATE=on, off or toggle (default toggle)
++gcode:
++    {% set s = params.STATE|default("toggle")|lower %}
++    {% if 'VALUE' in params and 'STATE' not in params %}
++        {% set s = 'on' if params.VALUE|int else 'off' %}
++    {% endif %}
++    {% if s not in ['on', 'off', 'toggle'] %}
++        {action_raise_error("WM_CHAMBER_LIGHT: STATE must be on, off or toggle")}
++    {% endif %}
++    {% if s == 'on' %}
++        CASE_LIGHT_ON
++    {% elif s == 'off' %}
++        CASE_LIGHT_OFF
++    {% else %}
++        CASE_LIGHT_TOGGLE
++    {% endif %}
+diff --git a/moonraker.conf b/moonraker.conf
+index b5aa553..e76d15b 100755
+--- a/moonraker.conf
++++ b/moonraker.conf
+@@ -33,3 +33,9 @@ ffmpeg_binary_path: /usr/bin/ffmpeg
+ #   渲染功能ffmpeg路径
+ 
+ [storage_monitor]
++
++# zr-fixes: the case light as Moonraker power device "chamber_light" (fix 33), so
++# Fluidd (also in OrcaSlicer's Device tab) and the WM Device plugin can switch it.
++[power chamber_light]
++type: klipper_device
++object_name: output_pin case_light
