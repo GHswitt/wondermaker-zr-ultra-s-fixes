@@ -6,7 +6,8 @@ brings the bed up to 2 mm below it, so the bed's heat warms the tool. M191 befor
 starts the chamber heater; the moves go on, and the bed heats once the chamber is warm (not both
 at full power). Then the nozzle heats beside the bed, is wiped, and the same tool probes; Z homes
 only once. The saved Z offset, what the tool probes higher than T0, is taken off, so the mesh is
-the one T0 would measure. A failed pickup stops the print instead of probing without a nozzle.
+the one T0 would measure. A failed pickup or a Hall sensor error stops the print instead of probing
+without a nozzle.
 variable_bed_heat_z in [gcode_macro START_PRINT] is the distance; 0 restores the old start.
 This changes every print start: read docs/print-start.md.
 Needs patches 03, 07, 09, 10, 11, 14, 24, 32 (same file).
@@ -17,10 +18,10 @@ Files: macros.cfg
 Apply in ~/printer_data/config:  patch -p1 < 34-print-start-first-tool.patch
 
 diff --git a/macros.cfg b/macros.cfg
-index e7b76f0..b9a8099 100644
+index e7b76f0..8844fe1 100644
 --- a/macros.cfg
 +++ b/macros.cfg
-@@ -22,7 +22,39 @@ gcode:
+@@ -22,7 +22,46 @@ gcode:
      {% endif %}
  
  
@@ -28,9 +29,16 @@ index e7b76f0..b9a8099 100644
 +# probed without a nozzle. Own macro, so that it reads the state after the tool change.
 +[gcode_macro _FIRST_TOOL_CHECK]
 +gcode:
-+    {% set saved = printer.save_variables.variables %}
-+    {% if saved.fail_flag|int != 0 or saved.current_extruder|int != params.TOOL|int %}
-+        {action_raise_error("START_PRINT: T%d was not picked up, print stopped" % params.TOOL|int)}
++    {% set tool = params.TOOL|int %}
++    {% if printer.save_variables.variables.current_extruder|int != tool %}
++        {action_raise_error("START_PRINT: T%d was not picked up, print stopped" % tool)}
++    {% endif %}
++    # The saved tool stays the same after a Hall sensor error, and fail_flag is 0 again by now
++    # (_CHECK_CHANGE_TOOL resets it), so check the sensors too, with the vendor's limits.
++    {% set detected = printer['filament_switch_sensor sensor_b'].filament_detected %}
++    {% set hall = printer.custom_hall.Raw %}
++    {% if not detected or hall < 3450 or hall >= 4700 %}
++        {action_raise_error("START_PRINT: the sensors don't see T%d locked (sensor_b %s, Hall %d, must be 3450-4700), print stopped" % (tool, detected, hall|int))}
 +    {% endif %}
 +
 +
@@ -60,7 +68,7 @@ index e7b76f0..b9a8099 100644
  variable_adaptive_mesh: False
  variable_adaptive_mesh_enable:True
  variable_print_body_ready: False
-@@ -50,7 +82,23 @@ gcode:
+@@ -50,7 +89,23 @@ gcode:
      SET_GCODE_VARIABLE MACRO=START_PRINT VARIABLE=adaptive_mesh VALUE=0
      SET_VELOCITY_LIMIT VELOCITY={printer.configfile.settings.printer.max_velocity}
      SET_VELOCITY_LIMIT ACCEL={printer.configfile.settings.printer.max_accel}
@@ -84,7 +92,7 @@ index e7b76f0..b9a8099 100644
      # SET_HEATER_TEMPERATURE HEATER=extruder TARGET={EXTRUDER}
  
      ;初始化mmu相关的宏
-@@ -61,11 +109,44 @@ gcode:
+@@ -61,11 +116,44 @@ gcode:
      
      BED_MESH_CLEAR                 # Unloading net beds
      {% set t = printer.save_variables.variables.box_modify_t0|int %}
@@ -130,7 +138,7 @@ index e7b76f0..b9a8099 100644
      SAVE_VARIABLE VARIABLE=box_modify_t0  value=0
      M140 S{BED}
      {% if 0 < first_tool < printer.save_variables.variables.thr_number|int %}
-@@ -76,6 +157,7 @@ gcode:
+@@ -76,6 +164,7 @@ gcode:
      M190 S{BED}
      # zr-fixes: let the plate heat through before probing (temperature is read at macro start)
      _BED_SETTLE TARGET={BED} START={printer.heater_bed.temperature}
@@ -138,7 +146,7 @@ index e7b76f0..b9a8099 100644
      {% if adaptive_mesh_enable == True %}                              
          {% if adaptive_mesh == True %}
              # M118 adaptive_mesh:{adaptive_mesh}
-@@ -97,7 +179,11 @@ gcode:
+@@ -97,7 +186,11 @@ gcode:
      {% else %}
          BED_MESH_PROFILE LOAD="default"
      {% endif %}
@@ -150,7 +158,7 @@ index e7b76f0..b9a8099 100644
      M400
  
      SAVE_VARIABLE VARIABLE=box_modify_t0  value={t}
-@@ -708,10 +794,17 @@ gcode:
+@@ -708,10 +801,17 @@ gcode:
      {% else %}
          {% if 'heater_generic chamber' in printer %}
              SET_HEATER_TEMPERATURE HEATER=chamber TARGET={s}

@@ -84,6 +84,16 @@ The print stops with
 START_PRINT: T2 was not picked up, print stopped
 ```
 
+or, when the saved tool is right but the sensors on the carriage disagree, with
+
+```
+START_PRINT: the sensors don't see T2 locked (sensor_b False, Hall 3000, must be 3450-4700), print stopped
+```
+
+The second check is needed for a tool that was already mounted. After a Hall sensor error the vendor's
+macro resets its own error flag, and the saved tool is still the right one, so only the sensors
+show the fault. The limits are the vendor's.
+
 The check comes right after the tool change, before the bed comes up and before anything is probed.
 The vendor's macro paused at a failed pickup, but a pause doesn't stop a macro that is running:
 the rest of `START_PRINT` went on and probed the bed without a nozzle. Put the tools back in their
@@ -140,16 +150,18 @@ issue with the tool, the step and `klippy.log`.
 
 - **Simulated:** all macros, the vendor's included, run through a small Klipper stand-in that follows
   the homed axes, the mounted tool, Z, the heaters and the mesh height. Cases: every tool as first
-  tool, with and without chamber, warm bed, bed off, remapped slots, a failed pickup. Every tool gave
-  T0's mesh, and with the distance at 0 the commands are identical to those without the fix.
-- **On the printer:** this version has printed on a real ZR Ultra-S, with the first tool probing the bed.
+  tool, with and without chamber, warm bed, bed off, remapped slots, a failed pickup, a Hall sensor
+  error, `sensor_b` open. The three faults stop the print. In the other cases every tool gave T0's
+  mesh, and with the distance at 0 the commands are identical to those without the fix.
+- **On the printer:** this version has printed on a real ZR Ultra-S, with the first tool
+  probing the bed. The sensor check was added after that print.
 
 ## The macros
 
 | Macro | Does |
 |---|---|
 | `START_PRINT` | The order above |
-| `_FIRST_TOOL_CHECK` | Stops the print if the first tool isn't mounted |
+| `_FIRST_TOOL_CHECK` | Stops the print if the first tool isn't mounted or the sensors don't see it locked |
 | `_CHAMBER_WAIT` | Waits for the chamber, unless its heater was turned off meanwhile |
 | `_Z_FRAME` | Shifts the Z coordinate for probing, without moving |
 | `M191` | Before `START_PRINT`: starts the chamber heater only. Otherwise waits |
